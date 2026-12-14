@@ -167,6 +167,18 @@ DSH 桥在 sessionController 可用时将回环端点的 `{url,token}` 以私有
 
 `ask_dsh` 单次默认等 150 秒，到点正常返回 `{sessionId,reason:'still-running',text:''}`，MCP 不标 `isError`，提示用该 `session_id` 和空 prompt 再次等待，DSH 继续执行。DSH 桥按该稳定 key 保留未完成问题的 `{sessionId,cursor,requestId}`；空 prompt 命中同一会话时沿原 cursor 续等，并用本次 wait 的游标作为 `throughSeq` 检查 `turn/end`，收到 `idle` / `failed` 后清记录，因此两次调用间已完成的回答仍可读取。真正的 MCP 取消或 HTTP 断开沿现有流程撤回该 requestId 的排队项，找不到则取消会话；自己的等待上限不进入此取消流程。
 
+## 外部 Agent 会话状态与批量关闭
+
+`GET /dsh-go/v1/agent-backends` 与 `list` 的每个 live 项新增：
+
+- `lastActive`：毫秒时间戳，沿用主机记录的最近事件、输入、attach 或 detach 活动时间。
+- `clients`：当前挂着的观察者数量；断线或 detach 后减少。
+- `startedAt`：本次 live 实例在后端 open 返回后建立时的毫秒时间戳。同一 live 重连保持不变，关闭再恢复会得到新的时间；它不是历史会话的创建时间。
+
+`{op:'close-all', backend?}` 关闭调用开始时匹配的全部 live 会话，包括正在运行或仍有观察者的会话，等待它们原有的关闭流程完成后回 `{closed:n}`。省略 backend 表示全部后端；指定 backend 只匹配该后端，无匹配项回0。非字符串、空字符串或超过128字符的 backend 回 `bad-request`，不会退化为关闭全部。并发后续打开的会话不属于本次集合。
+
+已有观察者沿用 `{op:'closed', key, reason:'closed'}` 通知，已有 `close {key}` 行为不变。该命令经现有 WS 与 Remote call 共用的命令入口执行，确认界面由调用方提供。
+
 ## 外部 Agent 会话费用
 
 `GET /dsh-go/v1/agent-backends` 的 `live` 列表、channel 的 `list.live`、`open` / `attach` 快照和 `events` 信封都携带 `cost`：没有收到费用报告时为 `null`，否则为公开 `CostReport` 的完整 `{amount,currency,source}`。`amount` 保留原值（含 0 和有限负值），`currency` 保留后端单位，不默认 USD；`source` 为 `backend` 或 `estimate`。客户端应整份替换报告，不把累计金额再次相加；旧主机省略该字段也表示未知。

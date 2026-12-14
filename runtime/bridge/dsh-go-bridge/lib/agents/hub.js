@@ -332,8 +332,9 @@ export class AgentHub {
       await session.dispose().catch(() => {});
       return key;
     }
+    const startedAt = Date.now();
     const live = {
-      key, backendId, session, log: [], images: new Map(), submissions: new Map(), clients: new Set(), lastActive: Date.now(),
+      key, backendId, session, log: [], images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(),
       instructionPaths: new Set(),
       model: null, title: null,
@@ -417,7 +418,8 @@ export class AgentHub {
   liveSessions() {
     return [...this.#live.values()]
       .sort((a, b) => b.lastActive - a.lastActive)
-      .map(live => ({ key: live.key, ...this.#describe(live) }));
+      .map(live => ({ key: live.key, ...this.#describe(live),
+        lastActive: live.lastActive, clients: live.clients.size, startedAt: live.startedAt }));
   }
 
   async submit(key, input, placement = 'turn') {
@@ -632,6 +634,17 @@ export class AgentHub {
     await closing;
   }
 
+  async closeAll(backendId) {
+    const lives = [...this.#live.values()]
+      .filter(live => backendId === undefined || live.backendId === backendId);
+    await Promise.all(lives.map(async live => {
+      await this.close(live.key);
+      // Another close notification can retire this instance before its turn here.
+      await live.closing;
+    }));
+    return { closed: lives.length };
+  }
+
   async dispose() {
     this.#disposed = true;
     clearInterval(this.#reaper);
@@ -677,6 +690,7 @@ export class AgentHub {
       await live.staged.dispose().catch(error => this.#logger?.warn?.(`agents: image cleanup failed (${error?.code ?? error})`));
       live.uploads?.dispose();
     })().finally(() => this.#closing.delete(closing));
+    live.closing = closing;
     this.#closing.add(closing);
     return closing;
   }
