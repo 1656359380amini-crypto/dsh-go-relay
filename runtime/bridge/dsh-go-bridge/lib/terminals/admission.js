@@ -1,4 +1,5 @@
 const ORIGINAL = Symbol.for('cordis.original');
+const ISOLATE = Symbol.for('cordis.isolate');
 const raw = value => value?.[ORIGINAL] ?? value;
 
 function decorate(target, name, wrap) {
@@ -72,8 +73,22 @@ export function createTerminalAdmission(readLimit) {
 }
 
 export function mountTerminalAdmission(ctx) {
-  let limit;
-  const admission = createTerminalAdmission(() => limit);
+  let closed = false;
+  const configuration = () => {
+    if (closed) return;
+    const label = ctx[ISOLATE]?.terminalController;
+    const provision = label === undefined ? undefined : ctx.reflect?.store[label];
+    const fiber = provision?.ctx.fiber;
+    if (provision?.name !== 'terminalController' || provision.value === undefined || fiber?.state !== 2) return;
+    // Public scope/provision metadata identifies the actual provider. Its
+    // effective config is published before activation, but survives unload.
+    const policy = fiber.effectiveConfig;
+    if (Number.isSafeInteger(policy?.maxTerminals) && policy.maxTerminals >= 1) return policy;
+  };
+  // Other controller consumers can run before an inject callback in this
+  // bridge. Read the current, active provider synchronously on every reserve.
+  const admission = createTerminalAdmission(() => configuration()?.maxTerminals);
+  Object.defineProperty(admission, 'configuration', {get: configuration});
   const stop = ctx.on('internal/service', (name, value) => {
     if (name === 'subprocess') admission.install(value);
   }, {global: true, prepend: true});
@@ -81,18 +96,7 @@ export function mountTerminalAdmission(ctx) {
   if (store) for (const key of Reflect.ownKeys(store)) {
     if (store[key].name === 'subprocess') admission.install(store[key].value);
   }
-  ctx.effect(() => () => { stop?.(); admission.dispose(); }, 'dsh-go-bridge: terminal admission');
-  ctx.inject(['terminalController', 'loader'], services => {
-    const controller = raw(services.get('terminalController'));
-    const fiber = [...services.get('loader').entries()].map(entry => entry.fiber).find(candidate =>
-      candidate?.state === 2 && [...candidate.provisions].some(provision =>
-        provision.name === 'terminalController' && raw(provision.value) === controller));
-    const configured = fiber?.effectiveConfig?.maxTerminals;
-    // No guessed default when the effective engine configuration is unavailable.
-    if (!Number.isSafeInteger(configured) || configured < 1) return;
-    limit = configured;
-    services.effect(() => () => { limit = undefined; }, 'dsh-go-bridge: terminal limit');
-  });
+  ctx.effect(() => () => { closed = true; stop?.(); admission.dispose(); }, 'dsh-go-bridge: terminal admission');
   // Scanning existing providers covers future calls only. This mount does not
   // advertise Host terminal support or assert that earlier pending spawns are known.
   // Mandatory provider injection can only become ready after the hook is installed.
