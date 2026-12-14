@@ -1,4 +1,4 @@
-// Host login runs against fake Codex and agy CLIs: no network and no real credentials.
+// Host login runs against fake Codex, agy and Claude Code CLIs: no network and no real credentials.
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
@@ -7,6 +7,7 @@ import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AgentLogin } from '../agent-host/lib/agents/login.js';
+import { bundledClaude } from '../agent-host/lib/agents/claude-sdk.js';
 import { AgentHub as HostHub } from '../agent-host/lib/agents/hub.js';
 import { createAgentCommands as hostCommands } from '../agent-host/lib/agents/commands.js';
 import { AgentHub as BridgeHub } from '../bridge/dsh-go-bridge/lib/agents/hub.js';
@@ -105,7 +106,32 @@ if (command === 'login' && flag === '--no-browser') {
 }
 `;
 
-function fixture(t, { url, holdStatus = false, holdFirstStatus = false, impl } = {}) {
+// `auth status` exits 0 once `claude-signed-in` exists; `auth login` prints Claude Code
+// 2.1's prompt, reads one line and accepts CLAUDE_CODE.
+const CLAUDE_CODE = 'fixtureCode#fixtureState';
+const CLAUDE_URL = 'https://claude.com/cai/oauth/authorize?code=true&client_id=fixture&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Aprofile+user%3Ainference&code_challenge=c&code_challenge_method=S256&state=s';
+const FAKE_CLAUDE = `
+const fs = require('node:fs'), path = require('node:path');
+const signedIn = path.join(process.env.FAKE_CLAUDE_ROOT, 'claude-signed-in');
+const [, , command, flag] = process.argv;
+if (command === 'auth' && flag === 'status') {
+  console.log(JSON.stringify({ loggedIn: fs.existsSync(signedIn) }));
+  process.exit(fs.existsSync(signedIn) ? 0 : 1);
+}
+if (command === 'auth' && flag === 'login') {
+  const url = process.env.FAKE_CLAUDE_URL || ${JSON.stringify(CLAUDE_URL)};
+  process.stdout.write('Opening browser to sign in…\\nIf the browser didn\\'t open, visit: ' + url + '\\nPaste code here if prompted > ');
+  let input = '';
+  process.stdin.setEncoding('utf8').on('data', text => {
+    input += text;
+    if (!input.includes('\\n')) return;
+    if (input.slice(0, input.indexOf('\\n')) === ${JSON.stringify(CLAUDE_CODE)}) { fs.writeFileSync(signedIn, ''); process.exit(0); }
+    process.stderr.write('Login failed: Request failed with status code 400\\n', () => process.exit(1));
+  });
+}
+`;
+
+function fixture(t, { url, holdStatus = false, holdFirstStatus = false, impl, bundledClaude } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'agent-login-'));
   if (holdStatus) writeFileSync(join(root, 'hold-status'), '');
   if (holdFirstStatus) writeFileSync(join(root, 'hold-first-status'), '');
@@ -117,6 +143,13 @@ function fixture(t, { url, holdStatus = false, holdFirstStatus = false, impl } =
     writeFileSync(join(entry, 'codex.js'), FAKE);
     writeFileSync(join(bin, 'codex.cmd'), '@exit /b 95\r\n');
   } else writeFileSync(join(bin, 'codex'), `#!${process.execPath}\n${FAKE}`, { mode: 0o755 });
+  // Claude Code from npm: a shim over its JS entry on Windows.
+  if (process.platform === 'win32') {
+    const entry = join(bin, 'node_modules', '@anthropic-ai', 'claude-code');
+    mkdirSync(entry, { recursive: true });
+    writeFileSync(join(entry, 'cli.js'), FAKE_CLAUDE);
+    writeFileSync(join(bin, 'claude.cmd'), '@exit /b 95\r\n');
+  } else writeFileSync(join(bin, 'claude'), `#!${process.execPath}\n${FAKE_CLAUDE}`, { mode: 0o755 });
   // agy is a native binary: on Windows an `agy.exe` link to the script stands in for it.
   let agy = true;
   if (process.platform === 'win32') {
@@ -124,16 +157,18 @@ function fixture(t, { url, holdStatus = false, holdFirstStatus = false, impl } =
     try { symlinkSync(join(root, 'agy.cjs'), join(bin, 'agy.exe')); } catch { agy = false; }
   } else writeFileSync(join(bin, 'agy'), `#!${process.execPath}\n${FAKE_AGY}`, { mode: 0o755 });
   const saved = { PATH: process.env.PATH, FAKE_CODEX_ROOT: process.env.FAKE_CODEX_ROOT, FAKE_CODEX_URL: process.env.FAKE_CODEX_URL,
-    FAKE_AGY_ROOT: process.env.FAKE_AGY_ROOT, FAKE_AGY_URL: process.env.FAKE_AGY_URL, OPENAI_API_KEY: process.env.OPENAI_API_KEY, CODEX_API_KEY: process.env.CODEX_API_KEY };
-  Object.assign(process.env, { PATH: bin, FAKE_CODEX_ROOT: root, FAKE_AGY_ROOT: root });
+    FAKE_AGY_ROOT: process.env.FAKE_AGY_ROOT, FAKE_AGY_URL: process.env.FAKE_AGY_URL,
+    FAKE_CLAUDE_ROOT: process.env.FAKE_CLAUDE_ROOT, FAKE_CLAUDE_URL: process.env.FAKE_CLAUDE_URL, OPENAI_API_KEY: process.env.OPENAI_API_KEY, CODEX_API_KEY: process.env.CODEX_API_KEY };
+  Object.assign(process.env, { PATH: bin, FAKE_CODEX_ROOT: root, FAKE_AGY_ROOT: root, FAKE_CLAUDE_ROOT: root });
   delete process.env.FAKE_AGY_URL;
+  delete process.env.FAKE_CLAUDE_URL;
   if (url) process.env.FAKE_CODEX_URL = url;
   delete process.env.OPENAI_API_KEY;
   delete process.env.CODEX_API_KEY;
   const completed = [];
   const login = impl
     ? new impl.Hub({ dataRoot: join(root, 'host'), load: async () => { throw new Error('host login must not load an agent'); } })
-    : new AgentLogin({ onComplete: id => completed.push(id) });
+    : new AgentLogin({ onComplete: id => completed.push(id), bundledClaude });
   t.after(async () => {
     await login.dispose();
     for (const [name, value] of Object.entries(saved)) {
@@ -258,13 +293,50 @@ test('a wrong agy code fails with agy\'s cleaned last lines, without the code', 
   assert.equal((await login.auth('acp:agy', 'submit', waiting.loginId, false, AGY_CODE)).state, 'failed');
 });
 
-test('agy\'s link must be Google\'s sign-in page; Claude still has no host login', async t => {
+test('agy\'s link must be Google\'s sign-in page', async t => {
   const { login, needsAgy } = fixture(t);
   if (!needsAgy()) return;
   process.env.FAKE_AGY_URL = 'https://example.com/o/oauth2/auth';
   const done = await login.auth('acp:agy', 'login');
   assert.deepEqual([done.state, done.error, done.url], ['failed', 'auth-output-unsupported', undefined]);
-  await assert.rejects(login.auth('claude', 'login'), { code: 'unsupported' });
+});
+
+test('Claude Code signs in with a pasted code and reports its sign-in from auth status', async t => {
+  const { login, completed } = fixture(t);
+  assert.deepEqual(await login.auth('claude', 'status'),
+    { backend: 'claude', method: 'paste-code', command: 'claude auth login', login: true, auth: 'missing' });
+  const waiting = await login.auth('claude', 'login');
+  assert.deepEqual([waiting.state, waiting.url, waiting.input], ['waiting', CLAUDE_URL, 'code']);
+  const done = await login.auth('claude', 'submit', waiting.loginId, false, CLAUDE_CODE);
+  assert.deepEqual([done.state, done.url, done.tail], ['completed', undefined, undefined]);
+  assert.deepEqual(completed, ['claude']);
+  assert.equal((await login.auth('claude', 'status')).auth, 'ok');
+});
+
+test('a wrong Claude code fails with its last line; its link must be Claude\'s own page', async t => {
+  const { login, completed } = fixture(t);
+  const waiting = await login.auth('claude', 'login');
+  const failed = await login.auth('claude', 'submit', waiting.loginId, false, 'wrong#state');
+  // Its error follows the prompt on the same line, as the real CLI's does.
+  assert.deepEqual([failed.state, failed.error, failed.tail.at(-1)],
+    ['failed', 'auth-command-failed', 'Paste code here if prompted > Login failed: Request failed with status code 400']);
+  assert.deepEqual(completed, []);
+  process.env.FAKE_CLAUDE_URL = 'https://claude.com.example.net/oauth/authorize';
+  const refused = await login.auth('claude', 'login');
+  assert.deepEqual([refused.state, refused.error, refused.url], ['failed', 'auth-output-unsupported', undefined]);
+});
+
+test('a host with no claude of its own signs in with the runtime its SDK carries', { skip: process.platform === 'win32' }, async t => {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'agent-login-sdk-'));
+  t.after(() => rmSync(dataRoot, { recursive: true, force: true }));
+  const carried = join(dataRoot, 'claude-sdk', 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`);
+  assert.equal(bundledClaude(dataRoot), undefined);
+  const { root, login } = fixture(t, { bundledClaude: () => bundledClaude(dataRoot) });
+  rmSync(join(root, 'bin', 'claude'));
+  await assert.rejects(login.auth('claude', 'status'), { code: 'not-installed' });
+  mkdirSync(carried, { recursive: true });
+  writeFileSync(join(carried, 'claude'), `#!${process.execPath}\n${FAKE_CLAUDE}`, { mode: 0o755 });
+  assert.equal((await login.auth('claude', 'status')).auth, 'missing');
 });
 
 // Both transport command entry points exercise their own Hub and login copy.
@@ -287,11 +359,13 @@ for (const [name, Hub, commands] of [['host', HostHub, hostCommands], ['bridge',
     }
   });
 
-  test(`${name}: Claude status gives its host command without a credential check`, async t => {
-    const { auth, calls } = fixture(t, { impl });
+  test(`${name}: Claude Code takes a pasted code through the channel`, async t => {
+    const { auth } = fixture(t, { impl });
     assert.deepEqual(await auth({ backend: 'claude', action: 'status' }),
-      { backend: 'claude', auth: 'unknown', method: 'host', command: 'claude login', login: false });
-    assert.deepEqual(calls(), []);
+      { backend: 'claude', auth: 'missing', method: 'paste-code', command: 'claude auth login', login: true });
+    const waiting = await auth({ backend: 'claude', action: 'login' });
+    assert.equal((await auth({ backend: 'claude', action: 'submit', loginId: waiting.loginId, code: CLAUDE_CODE })).state, 'completed');
+    assert.equal((await auth({ backend: 'claude', action: 'status' })).auth, 'ok');
   });
 
   test(`${name}: a reopened panel recovers and cancels its waiting login without another status CLI`, async t => {

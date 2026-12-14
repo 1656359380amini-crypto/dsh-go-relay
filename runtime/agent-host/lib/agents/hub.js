@@ -24,7 +24,7 @@
 // and a cancellation of it stays fenced until the session is closed.
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { useInstalledClaudeSdk } from './claude-sdk.js';
+import { bundledClaude, useInstalledClaudeSdk } from './claude-sdk.js';
 import { installationOf, installAgent } from './agent-install.js';
 import { CustomAcpAgents, customAgentRow } from './custom-acp.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
@@ -79,7 +79,7 @@ export class AgentHub {
   #closing = new Set();
   #installing = new Map();
   #stopInstall = new AbortController();
-  #login = new AgentLogin({ onComplete: id => this.#detected.delete(id) });
+  #login = new AgentLogin({ onComplete: id => this.#detected.delete(id), bundledClaude: () => bundledClaude(this.#dataRoot) });
   #reaper;
   #load;
   #mcpServers;

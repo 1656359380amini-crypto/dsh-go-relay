@@ -21,6 +21,14 @@ function installedVersion(dir) {
   }
 }
 
+/** The Claude Code runtime an installed SDK carries for this platform; it signs in a host that has no `claude` of its own. */
+export function bundledClaude(dataRoot) {
+  const scope = join(claudeSdkDir(dataRoot), 'node_modules', '@anthropic-ai');
+  return ['', '-musl']
+    .map(libc => join(scope, `claude-agent-sdk-${process.platform}-${process.arch}${libc}`, process.platform === 'win32' ? 'claude.exe' : 'claude'))
+    .find(existsSync);
+}
+
 /** Point the bundled backend at an installed SDK; false when none is installed. */
 export function useInstalledClaudeSdk(module, dataRoot) {
   const dir = claudeSdkDir(dataRoot);

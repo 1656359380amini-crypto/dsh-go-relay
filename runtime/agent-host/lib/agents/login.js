@@ -1,8 +1,9 @@
 // Signing an agent CLI in from DSH Go before any session exists. Codex has a
 // device-code flow: the hub runs `codex login --device-auth` and hands the App
 // the link and one-time code it prints; the code never enters a session log.
-// agy runs `agy login --no-browser`: the App opens its Google link, and the
-// code (or callback URL) the user brings back goes to agy's stdin.
+// agy (`agy login --no-browser`) and Claude Code (`claude auth login`) print a
+// sign-in link and read a code back: the App opens the link, and the code the
+// user brings back goes to the CLI's stdin.
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
@@ -15,9 +16,11 @@ const DEVICE_URL = 'https://auth.openai.com/codex/device';
 const LOGIN_TIMEOUT_MS = 15 * 60_000; // how long Codex 0.177.4's device code lives
 const MAX_OUTPUT = 64 * 1024;
 const CODEX = { backend: 'codex', method: 'device-code', command: 'codex login --device-auth', login: true };
-const CLAUDE = { backend: 'claude', method: 'host', command: 'claude login', login: false };
+const CLAUDE = { backend: 'claude', method: 'paste-code', command: 'claude auth login', login: true };
 const AGY = { backend: 'acp:agy', method: 'paste-code', command: 'agy acp --login', login: true };
-const VIEWS = { codex: CODEX, 'acp:agy': AGY };
+const VIEWS = { codex: CODEX, claude: CLAUDE, 'acp:agy': AGY };
+// Where a paste-code CLI may send the user: its vendor's own sign-in pages.
+const SIGN_IN_HOSTS = { claude: ['claude.com', 'claude.ai', 'platform.claude.com'], 'acp:agy': ['accounts.google.com'] };
 const outputTail = output => output.split(/\r?\n/).map(cleanAgentDiagnostic)
   .filter(line => line.trim()).slice(-20);
 
@@ -42,20 +45,29 @@ function hostCommand(name, label, shimEntry) {
   throw new AgentError('not-installed', `install ${label} on this host before signing in`);
 }
 
-const commandOf = backend => backend === 'codex'
-  ? hostCommand('codex', 'Codex', ['node_modules', '@openai', 'codex', 'bin', 'codex.js'])
-  : hostCommand('agy', 'agy');
+/** `bundledClaude()`: the runtime an installed Claude SDK carries, for a host with no `claude` of its own. */
+function commandOf(backend, bundledClaude) {
+  if (backend === 'codex') return hostCommand('codex', 'Codex', ['node_modules', '@openai', 'codex', 'bin', 'codex.js']);
+  if (backend === 'acp:agy') return hostCommand('agy', 'agy');
+  try {
+    return hostCommand('claude', 'Claude Code', ['node_modules', '@anthropic-ai', 'claude-code', 'cli.js']);
+  } catch (error) {
+    const file = bundledClaude?.();
+    if (file) return [file];
+    throw error;
+  }
+}
 
 /** Runs a sign-in check; `job` holds its process so a cancel can stop it. */
 async function checkStatus(backend, [file, ...args], signal, job) {
   // `login status` leaves out keys in the environment, which Codex uses too.
   if (backend === 'codex' && ['OPENAI_API_KEY', 'CODEX_API_KEY'].some(name => process.env[name]?.trim())) return 'ok';
-  const argv = backend === 'codex' ? ['login', 'status'] : ['login', '--status'];
+  const argv = backend === 'codex' ? ['login', 'status'] : backend === 'claude' ? ['auth', 'status'] : ['login', '--status'];
   return new Promise(resolve => {
     let auth = 'unknown';
     const child = execFile(file, [...args, ...argv], { signal, timeout: 10_000, maxBuffer: MAX_OUTPUT, windowsHide: true }, (error, stdout, stderr) => {
       if (!error) { auth = 'ok'; return; }
-      // agy exits 1 when signed out; a kill or spawn failure tells nothing.
+      // agy and Claude Code exit 1 when signed out; a kill or spawn failure tells nothing.
       const notSignedIn = backend === 'codex'
         ? error.code === 1 && stripVTControlCharacters(`${stdout}${stderr}`).trim() === 'Not logged in'
         : Number.isInteger(error.code);
@@ -77,19 +89,20 @@ function deviceChallenge(output) {
   return url === DEVICE_URL && /^[A-Za-z0-9-]{1,128}$/.test(code) ? { url, code } : null;
 }
 
-/** agy's first complete link line, which must be Google's own sign-in page. */
-function googleChallenge(output) {
-  const url = /^[ \t]*(https?:\/\/\S+)[ \t]*\r?\n/m.exec(stripVTControlCharacters(output))?.[1];
+/** A paste-code CLI's first complete link, which must be one of its vendor's own sign-in pages. */
+const linkChallenge = hosts => output => {
+  const url = /(https?:\/\/\S+)[ \t]*\r?\n/.exec(stripVTControlCharacters(output))?.[1];
   if (url === undefined) return undefined;
-  return url.startsWith('https://accounts.google.com/') ? { url, input: 'code' } : null;
-}
+  return url.startsWith('https://') && URL.canParse(url) && hosts.includes(new URL(url).hostname) ? { url, input: 'code' } : null;
+};
 
 const FLOWS = {
   codex: { args: ['login', '--device-auth'], stdin: 'ignore', challenge: deviceChallenge },
-  'acp:agy': { args: ['login', '--no-browser'], stdin: 'pipe', challenge: googleChallenge },
+  claude: { args: ['auth', 'login'], stdin: 'pipe', challenge: linkChallenge(SIGN_IN_HOSTS.claude) },
+  'acp:agy': { args: ['login', '--no-browser'], stdin: 'pipe', challenge: linkChallenge(SIGN_IN_HOSTS['acp:agy']) },
 };
 
-/** What agy reads back: the bare code or the whole callback URL, one printable line. */
+/** What the CLI reads back: the code (for agy also the whole callback URL), one printable line. */
 function pastedCode(value) {
   const code = typeof value === 'string' ? value.trim() : '';
   if (!/^[\x20-\x7e]+$/.test(code) || code.length >= 4096) {
@@ -106,12 +119,15 @@ export class AgentLogin {
   #jobs = new Map(); // backend -> its latest login
   #checks = new Set();
   #onComplete;
+  #bundledClaude;
   #stop = new AbortController();
 
-  constructor({ onComplete } = {}) { this.#onComplete = onComplete; }
+  constructor({ onComplete, bundledClaude } = {}) {
+    this.#onComplete = onComplete;
+    this.#bundledClaude = bundledClaude;
+  }
 
   async auth(backend, action, loginId, force = false, code = undefined) {
-    if (backend === 'claude' && action === 'status') return { ...CLAUDE, auth: 'unknown' };
     if (!VIEWS[backend]) throw new AgentError('unsupported', 'this backend has no host login');
     if (loginId !== undefined || action === 'cancel' || action === 'submit') {
       const job = this.#jobs.get(backend);
@@ -129,7 +145,7 @@ export class AgentLogin {
     if (action === 'status') {
       let auth = 'unknown';
       if (!unfinished(current)) {
-        const check = checkStatus(backend, commandOf(backend), this.#stop.signal);
+        const check = checkStatus(backend, commandOf(backend, this.#bundledClaude), this.#stop.signal);
         this.#checks.add(check);
         auth = await check;
         this.#checks.delete(check);
@@ -138,12 +154,12 @@ export class AgentLogin {
       const active = this.#jobs.get(backend);
       return unfinished(active) ? { ...view(active), auth: 'unknown' } : { ...VIEWS[backend], auth };
     }
-    const command = commandOf(backend);
+    const command = commandOf(backend, this.#bundledClaude);
     if (unfinished(current)) throw new AgentError('auth-busy', `${backend} is already signing in`);
     const job = { id: randomUUID(), backend, state: 'starting' };
     this.#jobs.set(backend, job);
-    if (backend === 'acp:agy') {
-      // agy prints its link at once: answer with it rather than have the App poll for it.
+    if (FLOWS[backend].stdin === 'pipe') {
+      // The link is printed at once: answer with it rather than have the App poll for it.
       this.#start(job, command);
       await Promise.race([job.prompted, job.done]);
       return view(job);
@@ -173,15 +189,15 @@ export class AgentLogin {
     return view(job);
   }
 
-  /** Hands agy the pasted code once, then reports how its login ended. */
+  /** Hands the CLI the pasted code once, then reports how its login ended. */
   async #submit(job, value) {
-    if (job.backend !== 'acp:agy') throw new AgentError('unsupported', 'this login takes no code');
+    if (FLOWS[job.backend].stdin !== 'pipe') throw new AgentError('unsupported', 'this login takes no code');
     const code = pastedCode(value);
     if (job.state !== 'waiting') return view(job);
     // A second submit waits for the first code's answer.
     if (!job.submitted) {
       job.submitted = true;
-      // agy may repeat a rejected code in its error; the tail never carries it.
+      // The CLI may repeat a rejected code in its error; the tail never carries it.
       let param = null;
       try { param = new URL(code).searchParams.get('code'); } catch { /* A bare code. */ }
       job.secrets = [code, param].filter(Boolean);
@@ -207,7 +223,7 @@ export class AgentLogin {
     const flow = FLOWS[job.backend];
     const child = spawn(file, [...args, ...flow.args], { stdio: [flow.stdin, 'pipe', 'pipe'], windowsHide: true, timeout: LOGIN_TIMEOUT_MS });
     job.child = child;
-    // A code written after agy has exited fails here; its exit reports the login.
+    // A code written after the CLI has exited fails here; its exit reports the login.
     child.stdin?.on('error', () => {});
     let output = '';
     let prompted;
