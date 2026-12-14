@@ -1,7 +1,8 @@
 // 「登录 Codex」: how an external agent's CLI signs in on the Host. The ways it
 // can are rows of one card, as 模型渠道 lists its accounts; the current one
 // has the check. What a way needs next opens under the card: Codex's device
-// code, the command Claude Code or agy runs on the Host, or why it failed.
+// code, the field for the code Google shows agy's sign-in in the browser, the
+// command Claude Code or agy runs on the Host, or why it failed.
 //
 // ```
 //   登录 Codex
@@ -30,6 +31,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_settings_state.dart';
+import '../../state/android_features.dart';
 import '../../state/connection_state.dart';
 import '../common/app_dialog.dart';
 import '../common/expand_reveal.dart';
@@ -39,6 +41,7 @@ import '../common/status_chip.dart';
 import '../features/feature_kit.dart';
 import '../features/feature_widgets.dart';
 import '../features/schedule_editor/schedule_pickers.dart' show SelectedMark;
+import '../providers/provider_widgets.dart';
 import '../providers/providers_page.dart' show LoginCapsule;
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
@@ -123,6 +126,15 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
   Timer? _copiedTimer;
   var _copied = false;
 
+  /// agy's sign-in: what the user brings back from the browser, and the
+  /// login whose page has been opened (once each).
+  final _code = TextEditingController();
+  final _done = FocusNode();
+  String? _codeError;
+  var _submitting = false;
+  String? _opened;
+  late final AppLifecycleListener _lifecycle;
+
   String get _id => widget.backendId;
 
   /// The command that signs it in on the Host; an older Host has no status for Claude Code.
@@ -141,18 +153,25 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
       _channel = connection.client.openAgentChannel();
       unawaited(_check());
     }
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_pasteOnReturn()));
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     _copiedTimer?.cancel();
+    _lifecycle.dispose();
+    _code.dispose();
+    _done.dispose();
     final channel = _channel;
     if (channel != null) unawaited(_release(channel, _running ? _login : null));
     super.dispose();
   }
 
   bool get _running => _flow == _Flow.starting || _flow == _Flow.waiting;
+
+  /// Waiting for the code agy's Google page shows.
+  bool get _pasting => _flow == _Flow.waiting && _job?.input == 'code';
 
   /// A login left running keeps the Host refusing new ones until its code expires.
   Future<void> _release(AgentChannel channel, Future<AgentBackendAuthView>? login) async {
@@ -212,10 +231,12 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
 
   Future<void> _start({bool force = false}) async {
     _timer?.cancel();
+    _code.clear();
     setState(() {
       _flow = _Flow.starting;
       _problem = null;
       _tail = const [];
+      _codeError = null;
     });
     final login = _login = _channel!.loginBackend(_id, force: force);
     try {
@@ -255,6 +276,11 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
           _job = job;
           _flow = job.state == 'waiting' ? _Flow.waiting : _Flow.starting;
         });
+        // Google refuses sign-in inside an embedded page: the system browser it is.
+        if (_pasting && _opened != job.loginId) {
+          _opened = job.loginId;
+          _openBrowser();
+        }
         _timer = Timer(_pollEvery, _poll);
       case 'completed':
         _signedIn();
@@ -273,7 +299,11 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
   Future<void> _cancel() async {
     _timer?.cancel();
     final login = _login;
-    setState(() => _flow = _Flow.none);
+    _code.clear();
+    setState(() {
+      _flow = _Flow.none;
+      _codeError = null;
+    });
     try {
       final id = (await login)?.loginId;
       if (id != null) await _channel!.cancelBackendLogin(_id, id);
@@ -379,7 +409,63 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
   void _openPage() {
     // The page asks for the code next: have it ready to paste.
     _copyCode();
-    unawaited(launchUrl(Uri.parse(_job!.url!), mode: LaunchMode.externalApplication).catchError((_) => false));
+    _openBrowser();
+  }
+
+  void _openBrowser() =>
+      unawaited(launchUrl(Uri.parse(_job!.url!), mode: LaunchMode.externalApplication).catchError((_) => false));
+
+  /// Back from the browser: what was just copied there, when it is agy's code
+  /// or callback URL, goes in the field. Never submitted, never read otherwise.
+  Future<void> _pasteOnReturn() async {
+    // HarmonyOS reads the clipboard only through its own paste button.
+    if (!_pasting || _submitting || ref.read(operatingSystemProvider) == 'ohos') return;
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+    final plain = text.isNotEmpty && !text.contains(RegExp(r'\s'));
+    final callback = text.contains('antigravity.google/oauth-callback') && text.length < 4096;
+    final code = text.startsWith('4/') && text.length < 512;
+    if (!mounted || !_pasting || _submitting || !plain || !(callback || code) || text == _code.text.trim()) return;
+    _code.text = text;
+    setState(() => _codeError = null);
+    // 完成 takes focus once this frame has enabled it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _done.requestFocus();
+    });
+  }
+
+  Future<void> _submit() async {
+    final code = _code.text.trim();
+    final loginId = _job?.loginId;
+    if (code.isEmpty || loginId == null || _submitting) return;
+    _timer?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _submitting = true;
+      _codeError = null;
+    });
+    try {
+      final job = await _channel!.submitBackendLoginCode(_id, loginId, code);
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      _apply(job);
+    } on DshRemoteException catch (error) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (error.code == 'agent-backends/bad-request') {
+        setState(() => _codeError = context.l10n.agentSignInGoogleCodeInvalid);
+        _timer = Timer(_pollEvery, _poll);
+      } else {
+        _failWith(error);
+      }
+    } on DshException catch (error) {
+      // The link dropped: the login may have taken the code, which the next poll tells.
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _codeError = error.message;
+      });
+      _timer = Timer(_pollEvery, _poll);
+    }
   }
 
   @override
@@ -426,7 +512,9 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
     final auth = _auth(backend, keyActive: keyActive);
     final accountOk = auth == 'ok';
     final command = _command;
-    // agy pastes a code back into its own prompt: only a terminal on the Host will do.
+    // agy reads a pasted code: the App brings it back from the browser, or
+    // (on a Host older than that) only a terminal on the Host will do.
+    final paste = view?.method == 'paste-code';
     final terminal = view?.requiresTerminal == true;
     final account = !terminal && (view?.canLogin == true || command != null);
     final idle = !_busy && !_running;
@@ -436,11 +524,11 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
       if (account)
         ListPageRow(
           icon: AppIcons.account,
-          title: l10n.agentApiKeyUseAccount,
+          title: paste ? l10n.agentSignInGoogle : l10n.agentApiKeyUseAccount,
           subtitle: accountOk
               ? l10n.agentApiKeyAccountSignedIn
               : view?.canLogin == true
-              ? l10n.agentApiKeyAccountBrowser
+              ? (paste ? l10n.agentSignInGoogleHint : l10n.agentApiKeyAccountBrowser)
               : l10n.agentSignInRunOnHost(command!),
           // A check when new chats use it; 「登录」 when it is known to need one.
           trailing: _busy
@@ -453,14 +541,6 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
           chevron: false,
           onTap: idle && (keyActive || !accountOk) ? () => unawaited(_useAccount(keyActive: keyActive)) : null,
         ),
-      if (terminal)
-        ListPageRow(
-          icon: AppIcons.terminal,
-          title: l10n.agentSignInTerminal,
-          subtitle: accountOk ? l10n.agentApiKeyAccountSignedIn : l10n.agentSignInTerminalOnce,
-          // agy on a Gemini key: the key row has the check.
-          trailing: accountOk && !keyActive ? const SelectedMark() : null,
-        ),
       if (agentTakesKeys(_id))
         ListPageRow(
           icon: AppIcons.apiKey,
@@ -469,6 +549,22 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
           trailing: keyActive ? const SelectedMark() : null,
           chevron: true,
           onTap: idle ? () => unawaited(_openKeys()) : null,
+        ),
+      // Last: the way that needs the Host's own terminal.
+      if (paste)
+        ListPageRow(
+          icon: AppIcons.terminal,
+          title: l10n.agentSignInTerminal,
+          subtitle: terminal && accountOk ? l10n.agentApiKeyAccountSignedIn : l10n.agentSignInTerminalOnce,
+          // agy on a Gemini key: the key row has the check; with the Google row, that one does.
+          trailing: terminal && accountOk && !keyActive ? const SelectedMark() : null,
+          chevron: false,
+          onTap: terminal || !idle
+              ? null
+              : () {
+                  Feel.tick();
+                  setState(() => _flow = _Flow.onHost);
+                },
         ),
       // No sign-in the Host runs: what detection could tell.
       if (!account && !terminal && !agentTakesKeys(_id))
@@ -486,7 +582,8 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
         ),
     ];
 
-    final switchable = accountOk && !terminal && (view?.canLogin == true || command != null);
+    // Switching signs Codex out first; agy switches from the terminal row.
+    final switchable = accountOk && !paste && (view?.canLogin == true || command != null);
     return [
       ListPageCard(title: l10n.agentSignInMethods, children: methods),
       if (agentTakesKeys(_id)) FeatureNote(l10n.agentApiKeyNewChatsOnly),
@@ -526,7 +623,7 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                      child: _flowBody(context, flow, label, terminal, accountOk),
+                      child: _flowBody(context, flow, label, terminal: terminal, paste: paste, accountOk: accountOk),
                     ),
                   ],
                 ),
@@ -545,7 +642,14 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
     ];
   }
 
-  Widget _flowBody(BuildContext context, _Flow flow, String label, bool terminal, bool accountOk) {
+  Widget _flowBody(
+    BuildContext context,
+    _Flow flow,
+    String label, {
+    required bool terminal,
+    required bool paste,
+    required bool accountOk,
+  }) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -569,6 +673,60 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
             ],
           ),
           actions([cancel]),
+        ],
+      ),
+      _Flow.waiting when _job!.input == 'code' => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const AnimatedStatusDot(tone: StatusTone.busy, size: 7),
+              const SizedBox(width: 10),
+              Expanded(child: Text(l10n.agentSignInGooglePaste, style: message)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          FormFieldBlock(
+            label: l10n.agentSignInGoogleCode,
+            error: _codeError,
+            trailing: FormSmallButton(
+              label: l10n.agentSignInGoogleReopen,
+              onPressed: _submitting ? null : _openBrowser,
+            ),
+            child: TextField(
+              controller: _code,
+              enabled: !_submitting,
+              style: AppType.monoSmall(),
+              autocorrect: false,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              onChanged: (_) => setState(() => _codeError = null),
+              onSubmitted: (_) => unawaited(_submit()),
+              decoration: InputDecoration(
+                hintText: '4/0A…',
+                error: _codeError == null ? null : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            spacing: 8,
+            children: [
+              cancel,
+              FilledButton(
+                focusNode: _done,
+                onPressed: _submitting || _code.text.trim().isEmpty ? null : () => unawaited(_submit()),
+                child: _submitting
+                    ? SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: colors.textTertiary),
+                      )
+                    : Text(l10n.commonDone),
+              ),
+            ],
+          ),
         ],
       ),
       _Flow.waiting => Column(
@@ -614,6 +772,8 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
           Text(
             terminal
                 ? l10n.agentSignInTerminalHint(label)
+                : paste
+                ? l10n.agentSignInTerminalRun
                 : accountOk
                 ? l10n.agentSignInSwitchOnHost
                 : l10n.agentLoginOnHost(label),

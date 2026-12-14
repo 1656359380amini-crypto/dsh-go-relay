@@ -4790,6 +4790,48 @@ abstract class L10n {
   /// **'{name} 只能在主机上登录：在主机的终端里运行这条命令，按提示登录后再开始对话。'**
   String agentSignInTerminalHint(String name);
 
+  /// No description provided for @agentSignInGoogle.
+  ///
+  /// In zh, this message translates to:
+  /// **'用 Google 账号登录'**
+  String get agentSignInGoogle;
+
+  /// No description provided for @agentSignInGoogleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在浏览器里登录，再把授权码带回来'**
+  String get agentSignInGoogleHint;
+
+  /// No description provided for @agentSignInGooglePaste.
+  ///
+  /// In zh, this message translates to:
+  /// **'在浏览器里登录后，复制页面上的授权码，回到这里'**
+  String get agentSignInGooglePaste;
+
+  /// No description provided for @agentSignInGoogleCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'授权码或回调网址'**
+  String get agentSignInGoogleCode;
+
+  /// No description provided for @agentSignInGoogleReopen.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新打开浏览器'**
+  String get agentSignInGoogleReopen;
+
+  /// No description provided for @agentSignInGoogleCodeInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'这不像授权码，复制页面上的那一串再试'**
+  String get agentSignInGoogleCodeInvalid;
+
+  /// No description provided for @agentSignInTerminalRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'在主机的终端里运行这条命令，按提示登录。'**
+  String get agentSignInTerminalRun;
+
   /// No description provided for @agentSignInDetails.
   ///
   /// In zh, this message translates to:

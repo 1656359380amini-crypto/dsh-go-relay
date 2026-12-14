@@ -2578,6 +2578,27 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get agentSignInGoogle => '用 Google 账号登录';
+
+  @override
+  String get agentSignInGoogleHint => '在浏览器里登录，再把授权码带回来';
+
+  @override
+  String get agentSignInGooglePaste => '在浏览器里登录后，复制页面上的授权码，回到这里';
+
+  @override
+  String get agentSignInGoogleCode => '授权码或回调网址';
+
+  @override
+  String get agentSignInGoogleReopen => '重新打开浏览器';
+
+  @override
+  String get agentSignInGoogleCodeInvalid => '这不像授权码，复制页面上的那一串再试';
+
+  @override
+  String get agentSignInTerminalRun => '在主机的终端里运行这条命令，按提示登录。';
+
+  @override
   String get agentSignInDetails => '详细信息';
 
   @override
