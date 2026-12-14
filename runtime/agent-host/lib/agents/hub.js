@@ -23,7 +23,7 @@
 // again while still open is ambiguous: no later end can prove which one ended,
 // and a cancellation of it stays fenced until the session is closed.
 import { createHash, randomUUID } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { useInstalledClaudeSdk } from './claude-sdk.js';
 import { installationOf, installAgent } from './agent-install.js';
 import { CustomAcpAgents, customAgentRow } from './custom-acp.js';
@@ -83,12 +83,11 @@ export class AgentHub {
   #reaper;
   #load;
   #mcpServers;
-  #inventoryProvider;
   #mcpKeys = new Map(); // hub key -> the MCP key its reopened sessions keep
   #disposed = false;
 
   /** `mcpServers(cwd, key)`: MCP servers a session opened in `cwd` gets (ask_dsh); `key` survives reopening it in this hub. */
-  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, load, mcpServers, inventory } = {}) {
+  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, load, mcpServers } = {}) {
     // Native phone launchers set these paths; an observer's platform cannot identify this host.
     this.#phone = Boolean(process.env.DSH_GO_RUNTIME_ROOT?.trim() || process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR?.trim());
     this.#dataRoot = dataRoot;
@@ -99,8 +98,6 @@ export class AgentHub {
     this.#idleMs = idleMs ?? (this.#phone ? 10 : 30) * 60_000;
     this.#load = load ?? (() => import(VENDOR.href));
     this.#mcpServers = mcpServers;
-    // A Host-owned provider seam; absent until the vendor's inventory is wired in.
-    this.#inventoryProvider = inventory;
     this.#reaper = setInterval(() => this.#reap(), 60_000);
     this.#reaper.unref?.();
   }
@@ -565,35 +562,30 @@ export class AgentHub {
     return commandsOf(this.#require(key).session.capabilities);
   }
 
+  /** The session's MCP servers, skills, subagents and instruction files, from dsh-TUI. */
   async inventory(key) {
-    const live = this.#inventoryLive(key);
-    const result = await this.#inventoryProvider(live.session);
+    const live = this.#require(key);
+    const result = await this.#vendor.inventory(live.session);
     if (this.#live.get(key) !== live) throw new AgentError('not-live', 'this session is no longer running on the host');
-    const snapshot = structuredClone(result);
     // Completion order is publication order; failure leaves the last list intact.
-    live.instructionPaths = new Set(snapshot.instructionFiles.map(file => file.path));
-    return snapshot;
+    live.instructionPaths = new Set(result.instructionFiles.map(file => file.path));
+    return result;
   }
 
   instructionFile(key, path) {
-    return { path, text: readInstructionFile(this.#instructionPath(key, path)) };
+    this.#listedInstruction(key, path);
+    return { path, text: readInstructionFile(path) };
   }
 
   saveInstructionFile(key, path, text) {
-    writeInstructionFile(this.#instructionPath(key, path), text);
+    this.#listedInstruction(key, path);
+    writeInstructionFile(path, text);
     return { path };
   }
 
-  #inventoryLive(key) {
-    const live = this.#require(key);
-    if (!this.#inventoryProvider) throw new AgentError('unsupported', 'this host has no inventory provider');
-    return live;
-  }
-
-  #instructionPath(key, path) {
-    const live = this.#inventoryLive(key);
-    if (!live.instructionPaths.has(path)) throw new AgentError('bad-request', 'path is not listed by this session inventory');
-    return resolve(live.session.cwd, path);
+  /** Only a path the live session's latest inventory listed, spelled exactly as listed. */
+  #listedInstruction(key, path) {
+    if (!this.#require(key).instructionPaths.has(path)) throw new AgentError('bad-request', 'path is not listed by this session inventory');
   }
 
   /** Sign-in state, or start the backend's own login flow (its prompts arrive as questions). */
