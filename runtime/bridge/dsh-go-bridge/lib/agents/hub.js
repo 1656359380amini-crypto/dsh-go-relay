@@ -630,10 +630,14 @@ export class AgentHub {
   }
 
   async closeAll(backendId) {
-    const keys = [...this.#live.values()]
-      .filter(live => backendId === undefined || live.backendId === backendId).map(live => live.key);
-    await Promise.all(keys.map(key => this.close(key)));
-    return { closed: keys.length };
+    const lives = [...this.#live.values()]
+      .filter(live => backendId === undefined || live.backendId === backendId);
+    await Promise.all(lives.map(async live => {
+      await this.close(live.key);
+      // Another close notification can retire this instance before its turn here.
+      await live.closing;
+    }));
+    return { closed: lives.length };
   }
 
   async dispose() {
@@ -681,6 +685,7 @@ export class AgentHub {
       await live.staged.dispose().catch(error => this.#logger?.warn?.(`agents: image cleanup failed (${error?.code ?? error})`));
       live.uploads?.dispose();
     })().finally(() => this.#closing.delete(closing));
+    live.closing = closing;
     this.#closing.add(closing);
     return closing;
   }
