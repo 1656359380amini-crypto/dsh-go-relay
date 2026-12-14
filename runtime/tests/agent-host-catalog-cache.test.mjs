@@ -54,11 +54,16 @@ for (const [name, path] of [['host', '../agent-host/'], ['bridge', '../bridge/ds
   function fixture(t) {
     const root = mkdtempSync(join(tmpdir(), 'catalog-cache-'));
     const calls = [], plans = [], gates = [], sockets = [], tokens = new Map();
+    const backends = new Map();
     let label = 'old';
-    const backend = id => ({ id, descriptor: { label: id }, catalog: { list(options) {
-      calls.push({ backend: id, ...options });
-      return plans.length ? plans.shift().promise : Promise.resolve([row(`${label}:${id}:${options.cwd ?? '*'}`)]);
-    } } });
+    const backend = id => {
+      const value = { id, descriptor: { label: id }, catalog: { list(options) {
+        calls.push({ backend: id, ...options });
+        return plans.length ? plans.shift().promise : Promise.resolve([row(`${label}:${id}:${options.cwd ?? '*'}`)]);
+      } } };
+      backends.set(id, value);
+      return value;
+    };
     const hub = new AgentHub({ dataRoot: root, load: async () => ({ ...vendor,
       claudeBackend: backend('claude'), codexBackend: backend('codex'), ACP_PRESETS: [],
       createAcpBackend: spec => backend(`acp:${spec.key}`),
@@ -72,7 +77,13 @@ for (const [name, path] of [['host', '../agent-host/'], ['bridge', '../bridge/ds
       await hub.dispose();
       rmSync(root, { recursive: true, force: true });
     });
-    return { hub, connect, hold, calls, setLabel: value => { label = value; } };
+    return { hub, connect, hold, calls, setLabel: value => { label = value; },
+      pauseCatalog(id) {
+        const backend = backends.get(id), catalog = backend.catalog;
+        backend.catalog = undefined;
+        return () => { backend.catalog = catalog; };
+      },
+    };
   }
   const request = (socket, fields = {}) => socket.request({ op: 'sessions', backend: 'codex', ...fields });
 
@@ -131,6 +142,25 @@ for (const [name, path] of [['host', '../agent-host/'], ['bridge', '../bridge/ds
     assert.deepEqual(ids(await request(socket, { backend: 'claude', cwd: '/a', cached: true })), ['old:claude:/a']);
     await until(() => notices(socket).length === 3);
     assert.equal(notices(socket)[2].cwd, '/a');
+  });
+
+  test(`${name}: a temporarily absent catalog preserves its cached scope until a later request can refresh`, async t => {
+    const f = fixture(t), socket = f.connect();
+    await request(socket, { cwd: '/a' });
+    await request(socket, { backend: 'claude', cwd: '/a' });
+    const restore = f.pauseCatalog('codex');
+    assert.deepEqual(ids(await request(socket, { cwd: '/a', cached: true })), ['old:codex:/a']);
+    assert.deepEqual(ids(await request(socket, { cwd: '/other', cached: true })), []);
+    assert.equal(f.calls.length, 2);
+    assert.deepEqual(notices(socket), []);
+    f.setLabel('current');
+    restore();
+    await turn();
+    assert.equal(f.calls.length, 2, 'catalog recovery alone does not schedule a retry');
+    assert.deepEqual(ids(await request(socket, { cwd: '/a', cached: true })), ['old:codex:/a']);
+    await until(() => notices(socket).length === 1);
+    assert.deepEqual(notices(socket)[0].sessions.map(item => item.id), ['current:codex:/a']);
+    assert.equal(f.calls.length, 3);
   });
 
   test(`${name}: a late refresh cannot replace a later successful current read`, async t => {
