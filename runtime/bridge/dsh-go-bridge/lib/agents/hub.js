@@ -289,10 +289,11 @@ export class AgentHub {
     const backend = (await this.#backends()).backends.get(backendId);
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
-    if (backend.catalog === undefined) return [];
-    let scopes = this.#catalogs.get(backendId);
-    if (!scopes) this.#catalogs.set(backendId, scopes = new Map());
     const scope = cwd || null;
+    let scopes = this.#catalogs.get(backendId);
+    // Detection can temporarily clear the catalog without invalidating its successful rows.
+    if (backend.catalog === undefined) return cached ? (scopes?.get(scope)?.rows ?? []) : [];
+    if (!scopes) this.#catalogs.set(backendId, scopes = new Map());
     let entry = scopes.get(scope);
     if (!entry) scopes.set(scope, entry = { sequence: 0, committed: 0 });
     const current = () => !this.#disposed && this.#catalogs.get(backendId) === scopes;
