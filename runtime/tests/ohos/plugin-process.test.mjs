@@ -185,3 +185,38 @@ test('manual plugin kill retains its exit signal without a cancellation error', 
   assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
   assert.equal(f.router.pluginNode.live.size, 0);
 });
+
+for (const [label, usePromise, reuse] of [
+  ['callback array reuse', false, true],
+  ['promisify array reuse', true, true],
+  ['unmodified callback control', false, false],
+]) {
+  test(`execFile args snapshot: ${label}`, { timeout: 10000 }, async t => {
+    const f = await setup(t);
+    const source = 'process.stdout.write(JSON.stringify(process.argv.slice(1)));process.exitCode=23;';
+    const args = ['-e', source, 'original value', 'submitted'];
+    const submitted = args.slice();
+    let child, completion;
+    if (usePromise) {
+      const pending = promisify(f.cp.execFile)('node', args, { cwd: f.work });
+      child = pending.child;
+      completion = pending.then(value => ({ ...value, error: null }),
+        error => ({ error, stdout: error.stdout, stderr: error.stderr }));
+    } else {
+      completion = new Promise(resolve => {
+        child = f.cp.execFile('node', args, { cwd: f.work },
+          (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+      });
+    }
+    const done = closed(child);
+    if (reuse) args.splice(2, args.length - 2, 'reused value', 'changed', 'added later');
+    const { error, stdout, stderr } = await completion, outcome = await done;
+    const observed = { stdout, stderr, code: error?.code, cmd: error?.cmd, outcome };
+    t.diagnostic(JSON.stringify({ ...observed, submittedArgs: submitted, callerArgs: args }));
+    assert.deepEqual(observed, {
+      stdout: JSON.stringify(submitted.slice(2)), stderr: '', code: 23,
+      cmd: ['node', ...submitted].join(' '), outcome: { code: 23, signal: null },
+    });
+    assert.equal(f.router.pluginNode.live.size, 0);
+  });
+}
