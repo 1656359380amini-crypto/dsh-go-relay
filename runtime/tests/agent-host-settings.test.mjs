@@ -10,16 +10,19 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const markers = ['DSH_GO_RUNTIME_ROOT', 'DSH_GO_OHOS_NATIVE_LIBRARY_DIR', 'IS_SANDBOX'];
 const open = hub => hub.start({ backendId: 'codex', target: { kind: 'create', cwd: '/settings-fixture' } });
 
-function fixture(t, Hub, commandOf, { phone = false, status = 'running' } = {}) {
+function fixture(t, Hub, commandOf, { phone = false, status = 'running', capabilities = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'agent-settings-'));
   const hubs = [], sessions = [];
   let loads = 0;
   const backend = {
     id: 'codex', async open() {
       const id = `s${sessions.length + 1}`;
+      let listener;
       const session = {
-        ref: { backendId: 'codex', sessionId: id }, cwd: '/settings-fixture', status, capabilities: {},
-        history: async () => [], subscribe: () => () => {},
+        ref: { backendId: 'codex', sessionId: id }, cwd: '/settings-fixture', status, capabilities,
+        history: async () => [],
+        subscribe(receive) { listener = receive; return () => { listener = undefined; }; },
+        emitStatus(next) { session.status = next; listener?.([{ type: 'session.status', status: next }]); },
         async dispose() { session.status = 'disposed'; },
       };
       sessions.push(session);
@@ -43,7 +46,7 @@ function fixture(t, Hub, commandOf, { phone = false, status = 'running' } = {}) 
     }
     hubs.push(hub);
     const command = commandOf(hub);
-    return { hub, call: update => command({ op: 'settings', ...update }) };
+    return { hub, command, call: update => command({ op: 'settings', ...update }) };
   };
   t.after(async () => { for (const hub of hubs) await hub.dispose(); rmSync(root, { recursive: true, force: true }); });
   return { ...restart(), restart, sessions, root, loads: () => loads };
@@ -55,8 +58,9 @@ function value(reply) {
 }
 
 for (const [name, path] of [['host', '../agent-host/lib/agents/'], ['bridge', '../bridge/dsh-go-bridge/lib/agents/']]) {
-  const [{ AgentHub }, { createAgentCommands, runAgentCommand }] = await Promise.all([
+  const [{ AgentHub }, { createAgentCommands, runAgentCommand }, { watchAgent }] = await Promise.all([
     import(new URL(`${path}hub.js`, import.meta.url)), import(new URL(`${path}commands.js`, import.meta.url)),
+    import(new URL(`${path}watch.js`, import.meta.url)),
   ]);
   const commandOf = hub => {
     const commands = createAgentCommands(hub);
@@ -124,6 +128,54 @@ for (const [name, path] of [['host', '../agent-host/lib/agents/'], ['bridge', '.
     t.mock.timers.tick(6 * MINUTE);
     await settle();
     assert.equal(f.sessions[1].status, 'disposed');
+  });
+
+  test(`${name}: zero idle closes an unobserved opening and waits only for the last observer`, async t => {
+    const listing = Promise.withResolvers(), entered = Promise.withResolvers();
+    const f = fixture(t, AgentHub, commandOf, { status: 'idle', capabilities: {
+      models: { current: () => ({ model: 'fixture' }), list: () => { entered.resolve(); return listing.promise; } },
+    } });
+    t.after(() => listing.resolve([]));
+    const opening = f.command({ op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/settings-fixture' } });
+    await entered.promise;
+    const watchedKey = await open(f.hub);
+    const first = f.hub.attach(watchedKey, () => {}), last = f.hub.attach(watchedKey, () => {});
+    const busyKey = await open(f.hub);
+    f.sessions[2].emitStatus('running');
+    value(await f.call({ idleMinutes: 0 }));
+    assert.equal(f.sessions[0].status, 'disposed', 'capability discovery is not an observer');
+    listing.resolve([]);
+    assert.equal((await opening).error?.code, 'not-live');
+    assert.deepEqual(f.hub.liveSessions().map(live => live.key).sort(), [busyKey, watchedKey].sort());
+    first.detach();
+    assert.equal(f.sessions[1].status, 'idle');
+    last.detach();
+    assert.equal(f.sessions[1].status, 'disposed', 'the final detach applies zero immediately');
+    assert.deepEqual(f.hub.liveSessions().map(live => live.key), [busyKey]);
+  });
+
+  test(`${name}: zero idle closes a running unary open when it becomes idle before watch`, async t => {
+    const f = fixture(t, AgentHub, commandOf);
+    value(await f.call({ idleMinutes: 0 }));
+    const opened = value(await f.command({ op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/settings-fixture' } }));
+    f.sessions[0].emitStatus('requires-action');
+    assert.equal(f.hub.liveSessions().length, 1);
+    f.sessions[0].emitStatus('idle');
+    assert.equal(f.sessions[0].status, 'disposed');
+    assert.deepEqual(f.hub.liveSessions(), []);
+    const watch = watchAgent(f.hub, opened.key);
+    await assert.rejects(watch.next(), { code: 'not-live' });
+  });
+
+  test(`${name}: a saved zero policy closes an initially idle session before its first attachment`, async t => {
+    const f = fixture(t, AgentHub, commandOf, { status: 'idle' });
+    value(await f.call({ idleMinutes: 0 }));
+    await f.hub.dispose();
+    const restarted = f.restart();
+    const reply = await restarted.command({ op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/settings-fixture' } });
+    assert.equal(reply.error?.code, 'not-live');
+    assert.equal(f.sessions[0].status, 'disposed');
+    assert.deepEqual(restarted.hub.liveSessions(), []);
   });
 
   test(`${name}: a failed settings save does not change the live policy and a later save can succeed`, async t => {
