@@ -36,8 +36,8 @@ async function* appliedOutput(output, applied) {
 /** One Host lifetime; services must belong to the same execution world.
  * config reads the existing TerminalController's effective configuration.
  */
-export function createHostTerminalManager({ subprocess, fs, workingDirectory, config: readConfig, onError }) {
-  const records = new Map(), closedIds = new Set(), lifetime = new AbortController();
+export function createHostTerminalManager({ subprocess, fs, workingDirectory, config: readConfig, onError, closedIds = new Set() }) {
+  const records = new Map(), lifetime = new AbortController();
   let disposal;
 
   const requireLive = () => { if (lifetime.signal.aborted) throw unavailable(); };
