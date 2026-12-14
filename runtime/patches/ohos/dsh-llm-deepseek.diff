@@ -1,0 +1,10 @@
+# Use code-point badge validation on known small-ICU builds: rc.1 unconditionally enters native segmentation; badge-segmentation.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -2617 +2617,2 @@
+-const GRAPHEMES = new Intl.Segmenter(void 0, { granularity: "grapheme" });
++// Small-ICU builds may lack break-iterator data; avoid native badge segmentation.
++const GRAPHEMES = process.config.variables.icu_small === true ? void 0 : new Intl.Segmenter(void 0, { granularity: "grapheme" });
+@@ -2660 +2661 @@
+-	return Array.from(GRAPHEMES.segment(text)).length <= 12 && VISIBLE_BADGE_CHARACTER.test(text) && !UNREADABLE_BADGE_CHARACTER.test(value) ? text : void 0;
++	return Array.from(GRAPHEMES === void 0 ? text : GRAPHEMES.segment(text)).length <= 12 && VISIBLE_BADGE_CHARACTER.test(text) && !UNREADABLE_BADGE_CHARACTER.test(value) ? text : void 0;

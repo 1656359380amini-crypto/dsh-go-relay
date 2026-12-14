@@ -1392,6 +1392,14 @@
         }
       }
     },
+    "ohos/dsh-llm-deepseek.diff": {
+      "0.3.0-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
+          "after": "d085bbf5b1160c266df62af5723aa98dad857e45a2108d3a9c02ff435ab1110b",
+          "before": "ca2cb4620aef42828f0b5ca7f7e80160db5bd9062ae276519b87dc2237842d71"
+        }
+      }
+    },
     "ohos/dsh-llm-pi-ai.diff": {
       "0.3.0-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
@@ -1884,6 +1892,7 @@
       "ohos/proxy-agent-negotiate.diff",
       "ohos/dsh-experimental-inspector.diff",
       "ohos/dsh-llm-pi-ai.diff",
+      "ohos/dsh-llm-deepseek.diff",
       "ohos/dsh-experimental-liveshare.diff",
       "ohos/dsh-tool-bash.diff",
       "ohos/dsh-util-ripgrep.diff",
