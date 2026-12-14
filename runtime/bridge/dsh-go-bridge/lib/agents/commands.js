@@ -95,7 +95,8 @@ export function createAgentCommands(hub, {
       if (!backend || !sessionId) throw bad('backend and sessionId are required');
       const { limit } = message;
       if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw bad('limit must be a positive integer');
-      return hub.preview(backend, sessionId, limit === undefined ? undefined : { limit });
+      const page = await hub.preview(backend, sessionId, limit === undefined ? undefined : { limit });
+      return page === undefined ? { events: null } : page;
     },
     async install(message) {
       const backend = str(message.backend, 128) ?? '';
