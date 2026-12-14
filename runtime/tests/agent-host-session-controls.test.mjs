@@ -94,6 +94,32 @@ for (const [name, Hub, commands, run] of [['host', HostHub, hostCommands, hostRu
     assert.deepEqual(ok(await f.call({ op: 'close-all' })), { closed: 0 });
   });
 
+  test(`${name}: close-all waits for a captured session closed by another observer callback`, async t => {
+    const f = fixture(t, Hub, commands, run);
+    const first = await f.open('codex', 'first');
+    const second = await f.open('codex', 'second');
+    const gate = Promise.withResolvers();
+    f.sessions.get(second).block = gate.promise;
+    let nested, settled = false, reply;
+    f.hub.attach(first, message => {
+      if (message.op === 'closed') nested = f.hub.close(second);
+    });
+    const closing = f.call({ op: 'close-all' }).then(value => { settled = true; return value; });
+    try {
+      await tick();
+      assert.ok(nested);
+      assert.deepEqual(f.hub.liveSessions(), []);
+      assert.equal(f.sessions.get(second).status, 'running');
+      assert.equal(settled, false);
+    } finally {
+      gate.resolve();
+      reply = await closing;
+      await nested;
+    }
+    assert.deepEqual(ok(reply), { closed: 2 });
+    assert.equal(f.sessions.get(second).status, 'disposed');
+  });
+
   test(`${name}: a malformed close-all filter cannot turn into closing every session`, async t => {
     const f = fixture(t, Hub, commands, run);
     const key = await f.open('codex', 'keep');
