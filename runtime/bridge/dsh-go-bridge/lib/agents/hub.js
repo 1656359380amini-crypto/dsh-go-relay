@@ -369,6 +369,7 @@ export class AgentHub {
       if (fresh.length) this.#receive(live, fresh);
     }
     buffered = null;
+    if (this.#idleMs === 0) this.#reap();
     return key;
   }
 
@@ -379,7 +380,11 @@ export class AgentHub {
     live.lastActive = Date.now();
     return {
       key, events: [...live.log], submissions: [...live.submissions.values()].map(entry => entry.receipt),
-      ...this.#describe(live), detach: () => { live.clients.delete(listener); live.lastActive = Date.now(); },
+      ...this.#describe(live), detach: () => {
+        live.clients.delete(listener);
+        live.lastActive = Date.now();
+        if (this.#idleMs === 0) this.#reap();
+      },
     };
   }
 
@@ -428,6 +433,7 @@ export class AgentHub {
     const settings = await this.#settings.update(update);
     this.#idleMs = settings.idleMinutes * 60_000;
     this.#maxLive = settings.maxLive;
+    if (this.#idleMs === 0) this.#reap();
     return { ...settings, phone: this.#phone };
   }
 
@@ -711,6 +717,8 @@ export class AgentHub {
       if (this.#live.get(live.key) !== live) break;
       client(message);
     }
+    // Prompt preparation may restore idle without a backend event; receipts observe it too.
+    if (this.#idleMs === 0 && live.session.status === 'idle') this.#reap();
   }
 
   #updateMetadata(live, batch) {
@@ -793,6 +801,6 @@ export class AgentHub {
 
   #reap() {
     const cutoff = Date.now() - this.#idleMs;
-    for (const live of this.#live.values()) if (this.#idle(live) && live.lastActive < cutoff) void this.close(live.key);
+    for (const live of this.#live.values()) if (this.#idle(live) && (this.#idleMs === 0 || live.lastActive < cutoff)) void this.close(live.key);
   }
 }
