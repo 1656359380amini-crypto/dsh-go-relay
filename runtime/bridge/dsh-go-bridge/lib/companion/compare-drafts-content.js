@@ -156,7 +156,8 @@ function change(a, b, aLines, bLines, aFrom, aTo, bFrom, bTo, pairId) {
  * No ranking, model, filesystem access, task state or user-facing advice lives here.
  */
 export function compareDraftTexts(oldText, newText) {
-  const a = input(oldText, 'A'), b = input(newText, 'B'), aLines = lines(a), bLines = lines(b);
+  const a = input(oldText, 'A'), b = input(newText, 'B'), aLines = lines(a);
+  const bLines = a === b ? aLines : lines(b);
   const digest = text => createHash('sha256').update(text).digest('hex');
   const aHash = digest(a), bHash = digest(b), pairId = digest(`${aHash}:${bHash}`);
   const summary = (text, data, sha256) => ({utf8Bytes: Buffer.byteLength(text), utf16Length: text.length,
