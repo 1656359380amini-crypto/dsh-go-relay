@@ -11,7 +11,7 @@
 
 ## 构建命令
 
-`--work` 与 `--output` 必须是新目录；`ohos-llvm-runtimes` 可在同版本 clang 下复用。
+`--work` 与 `--output` 必须是新目录；`ohos-llvm-runtimes` 可在同版本 clang 下复用。`node-build.py` 自检会在临时源码副本中运行真实 Node configure/GYP，核对完整 ICU 数据被选入构建图；它不编译或加载 `libnode`，也不替代目标 SDK 与真机验证。
 
 ```sh
 # 1. 准备 build-tools 并自检构建脚本
@@ -46,13 +46,19 @@ python3 runtime/ohos/native/build-hap-libs.py \
 
 ## 关键构建配置与五处 Node 源码补丁（`node24-ohos.diff`）
 
-- **配置**：`--dest-os=openharmony --dest-cpu=arm64 --cross-compiling --shared`、`--v8-options=--jitless`、`small-icu`（`root,en`）、禁用 `NODE_OPTIONS` / Inspector / 快照、保留内置 SQLite/zstd/OpenSSL、静态链入 LLVM 23 C++ 运行库（不依赖 `libc++_shared.so`）、嵌入 `runtime/ohos/host/{node_runner.cpp,publication_binding.cc}`（与 Node 同步关闭 RTTI）、`-Bsymbolic-functions` + `NODELETE` + 默认拒绝导出表 `libnode-exports.map`。
+- **配置**：`--dest-os=openharmony --dest-cpu=arm64 --cross-compiling --shared`、`--v8-options=--jitless`、`full-icu`（保留 `Intl.Segmenter` 所需的分段数据；使用固定 Node 源码自带的完整 ICU 78 数据，不裁剪到 `root,en`）、禁用 `NODE_OPTIONS` / Inspector / 快照、保留内置 SQLite/zstd/OpenSSL、静态链入 LLVM 23 C++ 运行库（不依赖 `libc++_shared.so`）、嵌入 `runtime/ohos/host/{node_runner.cpp,publication_binding.cc}`（与 Node 同步关闭 RTTI）、`-Bsymbolic-functions` + `NODELETE` + 默认拒绝导出表 `libnode-exports.map`。
 - **五处补丁**（除第 1 项外均受 `__OHOS__ && DSH_GO_EMBEDDED_RUNTIME` 守卫，不影响 Linux/Android）：
   1. `configure.py`：OpenHarmony 共享库后缀使用 `.so`（SONAME `libnode.so`）。
   2. `deps/uv/src/unix/linux.c`：`uv__use_io_uring` 直接返回 0（使用 epoll，避免 seccomp 触发 SIGSYS）。
   3. `src/node.cc`：初始化传入 `kNoStdioInitialization`、`kNoDefaultSignalHandling`、`kNoAdjustResourceLimits` 保留宿主进程设置。
   4. `NodeMainInstance::Run`：安装 `SetProcessExitHandler`，将普通 JS `process.exit()` 收敛为停止当前引擎而非杀掉整个 App 进程（OOM/abort/原生崩溃仍不可隔离）。
   5. `deps/v8/src/wasm/pgo.h`：补 `#include <atomic>` 以适配 libc++ 23。
+
+## 构建结果进入发布包
+
+第 3、4 步的新产物通过 `DSH_OHOS_NATIVE_LIBS` 交给 `tooling/ohos/ci/package-hap.sh` 或 `tooling/ohos/build-hap.sh`。配置自检要求 `config.gypi` 的 `icu_small=false`；跨编译时由上游 GYP 将完整 ICU 数据转为 C 源并链入 `libnode.so`，不需要额外安装 `NODE_ICU_DATA` 文件。
+
+`.github/workflows/ohos-hap.yml` 当前从 `v1.7.0` 的 `dsh-go-1.7.0-ohos-unsigned.hap` 提取预编译原生库；它下载 Node 源码只为取头文件，不运行本构建脚本。因此修改这里的配置后，仅重新运行该工作流或更新运行时 ZIP，仍会带入旧 `libnode.so`。走该发布流程时，必须先重建并审计原生库，再把 `NATIVE_BOOTSTRAP_TAG`、`NATIVE_BOOTSTRAP_ASSET`、`NATIVE_BOOTSTRAP_SHA256` 指向实际核验过的新产物；其中 SHA256 也参与原生库缓存键。新库进入 HAP 后仍须完成目标设备的加载与引擎启动验收。
 
 ## N-API 隔离铁律（宿主与原生 Addon 必读）
 

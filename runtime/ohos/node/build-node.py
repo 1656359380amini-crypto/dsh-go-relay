@@ -234,8 +234,8 @@ esac
     }
     environment = {**os.environ, **recipe}
     configure =[sys.executable, 'configure.py', '--dest-os=openharmony', '--dest-cpu=arm64',
-                 '--cross-compiling', '--shared', '--use_clang', '--with-intl=small-icu',
-                 '--with-icu-locales=root,en', '--v8-options=--jitless',
+                 '--cross-compiling', '--shared', '--use_clang', '--with-intl=full-icu',
+                 '--v8-options=--jitless',
                  '--without-node-snapshot', '--without-node-code-cache',
                  '--without-node-options', '--without-inspector']
     # Only the library: the default target also links cctest, embedtest and other unshipped executables.
@@ -263,7 +263,7 @@ esac
     for key, expected in {'target_arch': 'arm64', 'node_shared': 'true',
                           'node_target_type': 'shared_library', 'shlib_suffix': 'so',
                           'node_use_sqlite': 'true', 'node_use_openssl': 'true',
-                          'node_shared_zstd': 'false', 'icu_small': 'true',
+                          'node_shared_zstd': 'false', 'icu_small': 'false',
                           'node_v8_options': '--jitless'}.items():
         if config.get(key) != expected:
             raise RuntimeError(f'Unexpected Node configuration: {key}={config.get(key)!r}')
