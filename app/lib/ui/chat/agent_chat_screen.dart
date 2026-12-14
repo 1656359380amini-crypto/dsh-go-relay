@@ -38,6 +38,7 @@ import '../remote/agent_inventory_pages.dart';
 import '../remote/agent_settings_page.dart';
 import '../remote/agent_sign_in_page.dart';
 import '../session/agent_conversation_panel.dart' show AgentConversationPanel, openAgentDetail;
+import '../terminal/terminal_open.dart';
 import '../theme/theme.dart';
 import '../share/share_entry.dart' show AgentShareScope;
 import 'agent/agent_commands.dart';
@@ -105,8 +106,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   final _composerGroup = Object();
 
   /// The conversation the list shows, for its fade-in. A new chat getting its
-  /// session goes on being the same one; another session, a new chat or
-  /// another agent is a new one.
+  /// session goes on being the same one, and so does a saved conversation
+  /// getting its session back; another session, a new chat or another agent
+  /// is a new one ([AgentChatView.conversation]).
   var _conversation = 0;
 
   /// The reply streaming in, as its pieces feel (声音与触感).
@@ -148,7 +150,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     _voice.addListener(_reportVoice);
     _draftStore = ref.read(draftStoreProvider.notifier);
     final view = ref.read(agentChatProvider);
-    _draftKey = _keyOf(view.backendId, view.session?.key);
+    _draftKey = _keyOf(view.backendId, view.conversationKey);
     _showDraft(ref.read(draftStoreProvider).drafts[_draftKey]);
     _input.addListener(_onInput);
     // Saved drafts arrive a moment after launch.
@@ -243,18 +245,20 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     return false;
   }
 
-  void _onConversation((String, String?)? previous, (String, String?) next) {
+  void _onConversation((String, String?, int)? previous, (String, String?, int) next) {
     if (previous == null) return;
     final key = _keyOf(next.$1, next.$2);
-    final sameChat = previous.$2 == null && previous.$1 == next.$1;
-    if (sameChat && _openingNew) {
-      // The new chat got its session: its draft and quote go with it.
+    final sameChat = previous.$1 == next.$1 && previous.$3 == next.$3;
+    if (sameChat && key != _draftKey && (previous.$2 != null || _openingNew)) {
+      // The new chat got its session (or the Host names a saved one's
+      // differently): its draft and quote go with it.
       final from = _draftKey;
       _draftStore.clear(from);
       ref.read(composerQuoteProvider.notifier).move(from, key);
       _draftKey = key;
       _saveDraft();
     } else {
+      // Another conversation, or the one this agent was last on coming back.
       _switchDraft(key);
     }
     if (sameChat) return;
@@ -327,7 +331,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     // A new message: the reply being read aloud is old news.
     ref.read(readAloudProvider.notifier).stop();
     final text = quote == null ? typed : withQuote(quote, typed);
-    _openingNew = view.session == null;
+    _openingNew = view.conversationKey == null;
     final bool ok;
     try {
       ok = await switch (mode) {
@@ -575,6 +579,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
         push(AgentSettingsPage.route(backend));
       case AgentSlashAction.mcp:
         push(AgentInventoryPage.route(backend, AgentInventoryPart.mcp));
+      case AgentSlashAction.terminal:
+        final view = ref.read(agentChatProvider);
+        unawaited(openTerminal(context, ref, cwd: view.transcript.cwd ?? view.session?.cwd));
       case AgentSlashAction.newChat || null:
         unawaited(_controller.newChat());
     }
@@ -657,10 +664,10 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final l10n = context.l10n;
     final view = ref.watch(agentChatProvider);
     ref.listen(agentDraftProvider, (_, text) => _takeDraft(text));
-    ref.listen(agentChatProvider.select((v) => (v.backendId, v.session?.key)), _onConversation);
+    ref.listen(agentChatProvider.select((v) => (v.backendId, v.conversationKey, v.conversation)), _onConversation);
     ref.listen(activeHostProvider, (_, _) {
       final view = ref.read(agentChatProvider);
-      _switchDraft(_keyOf(view.backendId, view.session?.key));
+      _switchDraft(_keyOf(view.backendId, view.conversationKey));
     });
     _listenFeel();
     final connection = ref.watch(activeConnectionProvider).value;
@@ -673,7 +680,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final controller = _controller;
     // As short as DSH's own: the pill has room for a few words beside the
     // title, and the agent's name is what tells this chat apart.
-    final started = view.started || view.items.isNotEmpty;
+    final started = view.started || view.saved != null || view.items.isNotEmpty;
     final connected = view.connected && connection != null;
     final size = MediaQuery.sizeOf(context);
     final narrow = size.width < WindowClass.mediumMin;
@@ -687,10 +694,25 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
         : question != null
         ? questionText(question)
         : _spoken;
+    // What is starting: an asleep conversation's agent again, a new chat's, or
+    // a conversation of which nothing is here yet. Asking the Host whether a
+    // conversation runs there, with its rows already on screen, says nothing.
+    final starting = !view.opening
+        ? null
+        : view.waking
+        ? l10n.agentWaking
+        : view.saved == null
+        ? l10n.chatStarting
+        : view.loading
+        ? l10n.agentOpeningSession
+        : null;
     final status = !view.connected
         ? HeaderStatus(StatusTone.warn, l10n.chatReconnecting)
-        : view.opening
-        ? HeaderStatus(StatusTone.busy, l10n.chatStarting)
+        : starting != null
+        ? HeaderStatus(StatusTone.busy, starting)
+        // No process on the Host: the next message starts its agent again.
+        : view.session == null && view.saved != null
+        ? HeaderStatus(StatusTone.idle, l10n.agentAsleep)
         : view.stopping
         ? HeaderStatus(StatusTone.busy, l10n.commonStopping)
         : approval != null || question != null
@@ -708,12 +730,15 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final headerDetails = [
       if (!host.isLocal) hostLabel(host.kind, ref.watch(hostNameProvider(host))),
       if (liveTasks > 0) l10n.chatHeaderJobs(liveTasks),
-      if (narrow && started) ?folderLabel(view.transcript.cwd ?? view.session?.cwd),
+      if (narrow && started) ?folderLabel(view.cwd),
     ];
     // A phone on its side typing: the header and the bars step aside.
     final typing = ChatChrome.typingOf(context);
     final headerHeight = ChatChrome.headerHeightOf(context, typing: typing);
     final empty = view.items.isEmpty && view.pending == null;
+    // A conversation whose log is on its way is not a new chat: the place
+    // waits for it, as DSH's list does while a session loads.
+    final awaited = empty && (view.loading || view.saved != null);
     final commands = _commandsOf(view);
     final palette = _fullscreenDraft || !connected ? null : _palette(commands);
     final activity = _activityOf(view);
@@ -738,7 +763,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
           edges: _edges,
           veiled: !empty,
           aside: typing,
-          body: empty
+          body: awaited
+              ? _ConversationLoading(top: headerHeight, loading: view.loading)
+              : empty
               ? Padding(
                   padding: EdgeInsets.only(top: headerHeight, bottom: ChatLayout.overlap),
                   child: AgentEmptyState(
@@ -839,7 +866,13 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     ? const SizedBox(width: double.infinity)
                     : Padding(
                         padding: const EdgeInsets.only(bottom: 8),
-                        child: ErrorBanner(message: view.error!, onDismiss: controller.dismissError),
+                        child: ErrorBanner(
+                          message: view.error!,
+                          onDismiss: controller.dismissError,
+                          action: view.retryable
+                              ? (label: l10n.commonRetry, onPressed: () => unawaited(controller.retry()))
+                              : null,
+                        ),
                       ),
               ),
             ),
@@ -986,6 +1019,55 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
       turns: view.turns,
       model: view.model,
       child: _toTop == null ? scaffold : PrimaryScrollController(controller: _toTop, child: scaffold),
+    );
+  }
+}
+
+/// A conversation opening with nothing of it kept on this phone: where its
+/// rows will be, with the small ring DSH's list shows at its top while a
+/// session loads ([loading]; without it, the open failed and the banner says
+/// so). The ring waits a moment: an open that answers at once shows none.
+class _ConversationLoading extends StatelessWidget {
+  const _ConversationLoading({required this.top, required this.loading});
+
+  /// The header's height, as the list's top padding.
+  final double top;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: EdgeInsets.only(top: top + AppSpace.sm),
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: AnimatedSwitcher(
+              duration: AppMotion.of(context, AppMotion.quick),
+              child: !loading
+                  ? const SizedBox.shrink(key: ValueKey('idle'))
+                  : Semantics(
+                      key: const ValueKey('loading'),
+                      label: context.l10n.agentOpeningSession,
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: 1),
+                        duration: AppMotion.of(context, AppMotion.slow),
+                        curve: const Interval(0.5, 1),
+                        builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+                        child: AppMotion.fluid(context)
+                            ? QuietArc(size: 16, color: primary)
+                            : SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(strokeWidth: 1.8, color: primary),
+                              ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

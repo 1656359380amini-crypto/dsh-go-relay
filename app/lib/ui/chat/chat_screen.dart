@@ -82,6 +82,7 @@ import '../session/session_detail_page.dart';
 import '../settings/media_settings_page.dart' show MediaSettingsPage, showMediaInstallSheet, showMediaUnavailableSheet;
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../shell/drawer/folder_sheets.dart';
+import '../terminal/terminal_open.dart';
 import '../theme/theme.dart';
 import '../wallpaper/wallpaper_backdrop.dart';
 import '../workspace/workspace_switcher.dart' show showWorkspaceSheet;
@@ -1523,6 +1524,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             await _showModelSheet();
           case 'features':
             await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AllFeaturesPage()));
+          case 'terminal':
+            await openTerminal(context, ref, sessionId: ref.read(currentSessionProvider));
           case 'export':
             final sessionId = ref.read(currentSessionProvider);
             if (sessionId == null) {

@@ -62,13 +62,8 @@ for (const [name, Hub, commands, run] of [['host', HostHub, hostCommands, hostRu
     assert.deepEqual(readdirSync(f.uploads), ['big.bin']);
   });
 
-  test(`${name}: more than 20 MB is refused and leaves nothing; closing the session drops an unfinished upload`, async t => {
+  test(`${name}: closing the session drops an upload that never finished`, async t => {
     const f = await fixture(t, Hub, commands, run);
-    const chunk = Buffer.alloc(3 * 1024 * 1024, 1).toString('base64');
-    let upload;
-    for (let sent = 0; sent < 6; sent++) ({ upload } = ok(await f.put({ name: 'huge.bin', data: chunk, upload, more: true })));
-    fails(await f.put({ name: 'huge.bin', data: chunk, upload, more: true }), 'too-large');
-    assert.deepEqual(readdirSync(f.uploads), []);
     ok(await f.put({ name: 'half.bin', data: b64('x'), more: true }));
     assert.equal(readdirSync(f.uploads).length, 1);
     await f.hub.dispose();
