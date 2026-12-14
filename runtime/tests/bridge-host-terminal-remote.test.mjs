@@ -78,6 +78,7 @@ test('Host Remote uses the existing terminal argument shapes and checks authorit
   let touched = 0;
   const denied = createHostTerminalRemote(context('guest'), { getManager() { touched++; }, available() { touched++; } });
   await assert.rejects(denied.create({ id: 'forged', cols: 80, rows: 24, principal: { kind: 'owner' } }), { code: 'owner-required' });
+  await assert.rejects(denied.environment(), { code: 'owner-required' });
   assert.throws(() => denied.capabilities(), { code: 'owner-required' });
   assert.equal(touched, 0);
   const absent = createHostTerminalRemote(context(), { getManager() { throw new Error('must not allocate'); }, available: () => false });
@@ -135,17 +136,17 @@ test('a newer observer takes input, and disconnect during a write never replays 
 });
 
 test('pending encoded input stays bounded until ack and attachment return wakes an idle read', async t => {
-  const f = await fixture(t, { maxBufferedBytes: 512 }), view = observe(f.remote);
+  const f = await fixture(t, { maxBufferedBytes: 1024 }), view = observe(f.remote);
   await view.first;
-  const first = f.remote.write('term-1', 'view-1', 'x'.repeat(300));
+  const first = f.remote.write('term-1', 'view-1', 'x'.repeat(700));
   const firstRejected = assert.rejects(first, { code: 'terminal/unavailable' });
   await f.entered.promise;
-  await assert.rejects(f.remote.write('term-1', 'view-1', 'y'.repeat(300)), { code: 'bad-request' });
+  await assert.rejects(f.remote.write('term-1', 'view-1', 'y'.repeat(700)), { code: 'bad-request' });
   await firstRejected;
   f.released.resolve(); await view.ended;
   const next = observe(f.remote, 'next');
   await next.first;
   await next.stream.return(); await next.ended;
-  assert.deepEqual(f.writes, [['write', 'x'.repeat(300)]]);
+  assert.deepEqual(f.writes, [['write', 'x'.repeat(700)]]);
   assert.equal(f.terminated, false);
 });
