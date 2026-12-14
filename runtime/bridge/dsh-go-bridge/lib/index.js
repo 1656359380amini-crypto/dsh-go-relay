@@ -394,6 +394,12 @@ export function apply(ctx, config) {
   ctx.on("internal/plugin", () => native.markDirty());
   let pluginConfig;
   ctx.on("internal/status", (fiber) => { native.markDirty(); pluginConfig?.statusChanged(fiber); });
+  ctx.inject(["clientModules"], (graphCtx) => {
+    const modules = graphCtx.get("clientModules");
+    if (typeof modules?.onGraphChanged !== "function") return;
+    graphCtx.effect(() => modules.onGraphChanged(() => native.markDirty()),
+      "dsh-go-bridge: native boot graph");
+  });
 
   let activeTaskCtx;
   let taskMount;

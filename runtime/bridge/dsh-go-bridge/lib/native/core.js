@@ -261,7 +261,7 @@ export class NativeCore {
       } catch {
         return;
       }
-      const stateKey = `${s.fingerprint}:${this.regsVersion}:${this.healthVersion}`;
+      const stateKey = `${s.fingerprint}:${this.regsVersion}:${this.healthVersion}:${s.graphRev}`;
       if (stateKey === this.lastBroadcast) return;
       const first = this.lastBroadcast === undefined;
       this.lastBroadcast = stateKey;
