@@ -34,7 +34,7 @@ class Runtime {
   }
 }
 
-function fixture(t, maxTerminals = 1) {
+function fixture(t, maxTerminals = 1, beforeApply) {
   const hooks = new Map(), stops = [], services = new Map();
   const controller = {}, provision = {name: 'terminalController', value: controller};
   const entries = [
@@ -58,6 +58,7 @@ function fixture(t, maxTerminals = 1) {
   };
   async function dispose() { while (stops.length) await stops.pop()(); }
   t.after(dispose);
+  beforeApply?.({ctx, register});
   apply(ctx, {persist: false, guardRoutes: false});
   function register(runtime) {
     ctx.reflect.store[Symbol()] = {name: 'subprocess', value: runtime};
@@ -128,4 +129,24 @@ test('unload restores only the methods owned by this bridge and leaves live hand
   assert.equal(handle.attempts, 1);
   assert.strictEqual(handle.terminate, originalTerminate);
   assert.equal(Object.hasOwn(handle, 'terminate'), false);
+});
+
+test('the admission dependency becomes available only after the shared hook can cover a new provider', async t => {
+  const runtime = new Runtime();
+  let first;
+  fixture(t, 1, ({ctx, register}) => {
+    const provide = ctx.provide;
+    ctx.provide = function (name, value) {
+      provide.call(this, name, value);
+      if (name !== 'dshGoTerminalAdmission') return;
+      // A dependency consumer starts as soon as admission is published. This
+      // models the provider's mandatory inject, not YAML entry ordering.
+      register(runtime);
+      first = runtime.spawnTerminal({});
+    };
+  });
+  assert.ok(first, 'the bridge must publish admission for dependent providers');
+  const handle = await first;
+  await assert.rejects(runtime.spawnTerminal({}), limitReached);
+  await handle.terminate();
 });
