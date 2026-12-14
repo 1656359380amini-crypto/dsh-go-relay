@@ -25,7 +25,7 @@ import '../empty_actions.dart' show quietCardRim, quietChipFill;
     _ => null,
   };
   if (name == null) return null;
-  return (asset: 'assets/agents/$name.png', mono: const {'dsh', 'opencode', 'pi', 'goose'}.contains(name));
+  return (asset: 'assets/agents/$name.png', mono: const {'opencode', 'pi', 'goose'}.contains(name));
 }
 
 /// An agent's mark on a [size] tile: the host sheet's rows use 30, the new
