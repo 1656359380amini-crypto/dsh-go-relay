@@ -87,6 +87,12 @@ export function createAgentCommands(hub, {
     async list(message) {
       return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true }), live: hub.liveSessions() };
     },
+    settings(message) {
+      const { idleMinutes, maxLive } = message;
+      if (idleMinutes !== undefined && ![0, 5, 10, 30, 60].includes(idleMinutes)) throw bad('idleMinutes must be 0, 5, 10, 30 or 60');
+      if (maxLive !== undefined && (!Number.isInteger(maxLive) || maxLive < 1 || maxLive > 8)) throw bad('maxLive must be an integer from 1 to 8');
+      return hub.settings({ idleMinutes, maxLive });
+    },
     async sessions(message) {
       return { sessions: await hub.sessions(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang }) };
     },

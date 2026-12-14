@@ -34,6 +34,7 @@ import { createHandoff } from './handoff.js';
 import { decodeImages, imageLimits, StagedImages } from './image-input.js';
 import { AgentLogin } from './login.js';
 import { SessionCost } from './session-cost.js';
+import { SessionSettings } from './session-settings.js';
 import { FileUploads } from './file-upload.js';
 import { readInstructionFile, writeInstructionFile } from './instruction-files.js';
 
@@ -73,6 +74,7 @@ export class AgentHub {
   #vendor;
   #tokens;
   #custom;
+  #settings;
   #detected = new Map();
   #detecting = new Set();
   #querying = new Set();
@@ -101,6 +103,7 @@ export class AgentHub {
     this.#appVersion = appVersion;
     this.#maxLive = maxLive ?? (this.#phone ? 2 : 4);
     this.#idleMs = idleMs ?? (this.#phone ? 10 : 30) * 60_000;
+    this.#settings = new SessionSettings(dataRoot, { idleMinutes: this.#idleMs / 60_000, maxLive: this.#maxLive });
     this.#load = load ?? (() => import(VENDOR.href));
     this.#mcpServers = mcpServers;
     this.#reaper = setInterval(() => this.#reap(), 60_000);
@@ -309,6 +312,7 @@ export class AgentHub {
     // Removing a registration only prevents future processes, not reattachment.
     const requestedKey = target.kind === 'resume' ? `${backendId}/${target.sessionId}` : undefined;
     if (this.#live.has(requestedKey)) return requestedKey;
+    await this.settings();
     const backend = (await this.#backends()).backends.get(backendId);
     if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
     // A closing process keeps its slot until its dispose resolves.
@@ -366,6 +370,7 @@ export class AgentHub {
       if (fresh.length) this.#receive(live, fresh);
     }
     buffered = null;
+    if (this.#idleMs === 0) this.#reap();
     return key;
   }
 
@@ -376,7 +381,11 @@ export class AgentHub {
     live.lastActive = Date.now();
     return {
       key, events: [...live.log], submissions: [...live.submissions.values()].map(entry => entry.receipt),
-      ...this.#describe(live), detach: () => { live.clients.delete(listener); live.lastActive = Date.now(); },
+      ...this.#describe(live), detach: () => {
+        live.clients.delete(listener);
+        live.lastActive = Date.now();
+        if (this.#idleMs === 0) this.#reap();
+      },
     };
   }
 
@@ -420,6 +429,14 @@ export class AgentHub {
       .sort((a, b) => b.lastActive - a.lastActive)
       .map(live => ({ key: live.key, ...this.#describe(live),
         lastActive: live.lastActive, clients: live.clients.size, startedAt: live.startedAt }));
+  }
+
+  async settings(update) {
+    const settings = await this.#settings.update(update);
+    this.#idleMs = settings.idleMinutes * 60_000;
+    this.#maxLive = settings.maxLive;
+    if (this.#idleMs === 0) this.#reap();
+    return { ...settings, phone: this.#phone };
   }
 
   async submit(key, input, placement = 'turn') {
@@ -649,7 +666,7 @@ export class AgentHub {
     this.#disposed = true;
     clearInterval(this.#reaper);
     this.#stopInstall.abort();
-    await Promise.all([this.#opening, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
+    await Promise.all([this.#opening, this.#settings.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
     const loaded = await this.#module?.catch(() => undefined);
     await loaded?.module.closeAllCodexHubs?.();
@@ -714,6 +731,8 @@ export class AgentHub {
       if (this.#live.get(live.key) !== live) break;
       client(message);
     }
+    // Prompt preparation may restore idle without a backend event; receipts observe it too.
+    if (this.#idleMs === 0 && live.session.status === 'idle') this.#reap();
   }
 
   #updateMetadata(live, batch) {
@@ -796,6 +815,6 @@ export class AgentHub {
 
   #reap() {
     const cutoff = Date.now() - this.#idleMs;
-    for (const live of this.#live.values()) if (this.#idle(live) && live.lastActive < cutoff) void this.close(live.key);
+    for (const live of this.#live.values()) if (this.#idle(live) && (this.#idleMs === 0 || live.lastActive < cutoff)) void this.close(live.key);
   }
 }
