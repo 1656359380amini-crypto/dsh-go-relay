@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/session_search.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/shell/session_search_page.dart' show searchDateLabel;
@@ -17,6 +18,11 @@ import '../plugins/support/fake_plugin_host.dart' show FakePluginCarrier;
 import 'support.dart';
 
 List<String> ids(List<SessionSearchResult> results) => [for (final r in results) r.session.sessionId];
+
+class _RemoteHost extends ActiveHostController {
+  @override
+  HostRef build() => const HostRef.ssh('search-test');
+}
 
 void main() {
   group('folding and terms', () {
@@ -353,6 +359,72 @@ void main() {
       expect(current.calls, isEmpty);
       await tester.pump(const Duration(milliseconds: 1));
       expect(current.calls, ['登录']);
+      await tester.pump(Duration.zero);
+    });
+
+    testWidgets('an empty inventory does not disable later content searches on the same client', (tester) async {
+      var listed = <SessionSummary>[];
+      final carrier = FakePluginCarrier()..handlers['session/search'] = (_) => throw searchDisabled;
+      final client = DshClient.withCarrier(carrier);
+      addTearDown(client.close);
+      final c = ProviderContainer(
+        overrides: [
+          activeHostProvider.overrideWith(_RemoteHost.new),
+          activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: client, isLocal: false))),
+          sessionsProvider.overrideWith(() => SearchSessions(listed)),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(sessionsProvider, (_, _) {});
+      c.listen(sessionSearchProvider, (_, _) {});
+      c.listen(sessionSearchViewProvider, (_, _) {});
+      await tester.pump();
+      expect(c.read(sessionsProvider).hasValue, isTrue);
+      expect(c.read(sessionsProvider).value, isEmpty);
+      expect(c.read(sessionsProvider.notifier).archivedSessions, isEmpty);
+      final backend = c.read(sessionContentSearchProvider)!;
+
+      type(c, 'empty');
+      await tester.pump(SessionSearchController.debounce);
+      await tester.pump();
+      expect(c.read(sessionSearchProvider).content, ContentSearchStatus.ready);
+      expect(c.read(sessionSearchProvider).hits, isEmpty);
+      expect(c.read(sessionSearchProvider).hasMore, isFalse);
+      expect(backend.knownUnsupported, isFalse);
+      expect(carrier.argsOf('session/search'), hasLength(1));
+
+      listed = [
+        SessionSummary(
+          sessionId: 'later-session',
+          updatedAt: DateTime(2026, 10, 24),
+          running: false,
+          blank: false,
+          agentAvailable: false,
+          projections: SessionProjections(1, {
+            'title': 'Plans',
+            'turnOutline': [
+              {'prompt': 'Remember the later message', 'response': ''},
+            ],
+          }),
+        ),
+      ];
+      c.invalidate(sessionsProvider);
+      await tester.pump();
+      expect(c.read(sessionsProvider).hasValue, isTrue);
+      expect(c.read(sessionsProvider).value!.single.sessionId, 'later-session');
+      expect(c.read(activeConnectionProvider).value!.client, same(client));
+      expect(c.read(sessionContentSearchProvider), same(backend));
+
+      type(c, 'later');
+      await tester.pump(SessionSearchController.debounce);
+      await tester.pump();
+      final state = c.read(sessionSearchProvider);
+      expect(state.content, ContentSearchStatus.ready);
+      expect(state.hits.single.sessionId, 'later-session');
+      expect(state.hits.single.snippet, contains('later message'));
+      expect(c.read(sessionSearchViewProvider).results.active.single.byTitle, isFalse);
+      expect(backend.knownUnsupported, isFalse);
+      expect(carrier.argsOf('session/search'), hasLength(1));
       await tester.pump(Duration.zero);
     });
 
