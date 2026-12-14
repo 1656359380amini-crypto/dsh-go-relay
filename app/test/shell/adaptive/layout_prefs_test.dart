@@ -61,6 +61,55 @@ void main() {
     expect(container.read(layoutPrefsProvider).loaded, isTrue);
   });
 
+  test('setting the sidebar before load preserves the stored panel', () async {
+    SharedPreferences.setMockInitialValues({
+      LayoutPrefsController.sidebarKey: true,
+      LayoutPrefsController.panelKey: false,
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await container.read(layoutPrefsProvider.notifier).setSidebarOpen(false);
+
+    expect(
+      container.read(layoutPrefsProvider),
+      const LayoutPrefs(sidebarOpen: false, panelOpen: false, loaded: true),
+    );
+  });
+
+  test('setting the panel before load preserves the stored sidebar', () async {
+    SharedPreferences.setMockInitialValues({
+      LayoutPrefsController.sidebarKey: false,
+      LayoutPrefsController.panelKey: true,
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await container.read(layoutPrefsProvider.notifier).setPanelOpen(false);
+
+    expect(
+      container.read(layoutPrefsProvider),
+      const LayoutPrefs(sidebarOpen: false, panelOpen: false, loaded: true),
+    );
+  });
+
+  test('overlapping column choices preserve both fields', () async {
+    SharedPreferences.setMockInitialValues({});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await _loaded(container);
+    final controller = container.read(layoutPrefsProvider.notifier);
+
+    final sidebar = controller.setSidebarOpen(false);
+    final panel = controller.setPanelOpen(false);
+    await Future.wait([sidebar, panel]);
+
+    expect(
+      container.read(layoutPrefsProvider),
+      const LayoutPrefs(sidebarOpen: false, panelOpen: false, loaded: true),
+    );
+  });
+
   test('one 对话详情 tab, whichever form shows it', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
