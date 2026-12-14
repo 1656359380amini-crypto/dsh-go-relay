@@ -151,6 +151,35 @@ void main() {
       expect(const SessionProjections(1, {}).agentTeam, isNull);
     });
 
+    test('team messages: current Agent relay headers retain attribution and body', () {
+      // The rc.1 subagent producer uses this header and carries only the sender id.
+      for (final name in ['lead', 'research/writer', '81c87863-8250-4f45-aaf0-9190af785a46']) {
+        final event = SessionLogEvent.fromJson({
+          'seq': 8,
+          'time': 1792822301000,
+          'type': 'user/message',
+          'data': {
+            'id': 'm8',
+            'role': 'user',
+            'content': [
+              {'type': 'text', 'text': 'Agent $name sent a message: '},
+              {'type': 'text', 'text': 'Review completed.'},
+              {'type': 'text', 'text': 'Agent quoted sent a message: keep this in the body.'},
+            ],
+            'source': {'kind': 'agent-message', 'form': 'relay', 'senderSessionId': _parent},
+          },
+        });
+        final message = TeamMessage.fromEvent(_child, event);
+        expect(message, isNotNull, reason: 'current relay from $name');
+        expect(message!.senderName, name);
+        expect(message.senderId, _parent);
+        expect(message.recipientId, _child);
+        expect(message.seq, 8);
+        expect(message.time, DateTime.fromMillisecondsSinceEpoch(1792822301000));
+        expect(message.text, 'Review completed.\nAgent quoted sent a message: keep this in the body.');
+      }
+    });
+
     test('team messages: relay source with the Team prefix, not plain agent messages', () {
       SessionLogEvent message(Map<String, Object?> source, List<String> texts) => SessionLogEvent.fromJson({
         'seq': 7,
