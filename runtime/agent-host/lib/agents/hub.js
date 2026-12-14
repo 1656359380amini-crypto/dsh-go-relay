@@ -327,8 +327,9 @@ export class AgentHub {
       await session.dispose().catch(() => {});
       return key;
     }
+    const startedAt = Date.now();
     const live = {
-      key, backendId, session, log: [], images: new Map(), submissions: new Map(), clients: new Set(), lastActive: Date.now(),
+      key, backendId, session, log: [], images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(),
       instructionPaths: new Set(),
       model: null, title: null,
@@ -412,7 +413,8 @@ export class AgentHub {
   liveSessions() {
     return [...this.#live.values()]
       .sort((a, b) => b.lastActive - a.lastActive)
-      .map(live => ({ key: live.key, ...this.#describe(live) }));
+      .map(live => ({ key: live.key, ...this.#describe(live),
+        lastActive: live.lastActive, clients: live.clients.size, startedAt: live.startedAt }));
   }
 
   async submit(key, input, placement = 'turn') {
@@ -625,6 +627,13 @@ export class AgentHub {
     const closing = this.#retire(live, true);
     for (const client of live.clients) client({ op: 'closed', key, reason: 'closed' });
     await closing;
+  }
+
+  async closeAll(backendId) {
+    const keys = [...this.#live.values()]
+      .filter(live => backendId === undefined || live.backendId === backendId).map(live => live.key);
+    await Promise.all(keys.map(key => this.close(key)));
+    return { closed: keys.length };
   }
 
   async dispose() {

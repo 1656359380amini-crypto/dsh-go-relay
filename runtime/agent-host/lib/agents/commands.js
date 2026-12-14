@@ -116,6 +116,11 @@ export function createAgentCommands(hub, {
       await hub.close(str(message.key, 1024) ?? '');
       return {};
     },
+    async 'close-all'(message) {
+      const backend = message.backend === undefined ? undefined : str(message.backend, 128);
+      if (message.backend !== undefined && !backend) throw bad('backend must be a nonempty backend id');
+      return hub.closeAll(backend);
+    },
     async capabilities(message) {
       return hub.capabilities(str(message.key, 1024) ?? '');
     },
