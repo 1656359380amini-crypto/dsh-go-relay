@@ -3644,11 +3644,59 @@ abstract class L10n {
   /// **'仍然使用'**
   String get agentBackendUseAnyway;
 
-  /// No description provided for @agentBackendBackToDsh.
+  /// No description provided for @agentOpenTooMany.
   ///
   /// In zh, this message translates to:
-  /// **'回到 DSH 的对话'**
-  String get agentBackendBackToDsh;
+  /// **'主机上同时运行的 Agent 会话满了，先结束一个'**
+  String get agentOpenTooMany;
+
+  /// No description provided for @agentOpenNotInstalled.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机上还没装好 {name}，装好再试'**
+  String agentOpenNotInstalled(String name);
+
+  /// No description provided for @agentOpenSignIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 还没登录，登录后再试'**
+  String agentOpenSignIn(String name);
+
+  /// No description provided for @agentOpenTimeout.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机迟迟没有回应，稍后再试'**
+  String get agentOpenTimeout;
+
+  /// No description provided for @agentOpenGone.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个会话在主机上已经不在了，开个新对话吧'**
+  String get agentOpenGone;
+
+  /// No description provided for @agentSessionEnded.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个会话在主机上停了，再发消息会接着它继续'**
+  String get agentSessionEnded;
+
+  /// No description provided for @agentOpeningSession.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在打开会话'**
+  String get agentOpeningSession;
+
+  /// No description provided for @agentAsleep.
+  ///
+  /// In zh, this message translates to:
+  /// **'已休眠'**
+  String get agentAsleep;
+
+  /// No description provided for @agentWaking.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在唤醒'**
+  String get agentWaking;
 
   /// No description provided for @agentLoginTitle.
   ///
@@ -5047,6 +5095,90 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'装好以后，在这里登录、配置 API Key，并设置新对话用的模型和权限。'**
   String get agentsAfterInstall;
+
+  /// No description provided for @agentsPick.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择 Agent'**
+  String get agentsPick;
+
+  /// No description provided for @agentLiveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在运行'**
+  String get agentLiveTitle;
+
+  /// No description provided for @agentLiveWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等你确认'**
+  String get agentLiveWaiting;
+
+  /// No description provided for @agentLiveIdle.
+  ///
+  /// In zh, this message translates to:
+  /// **'空闲'**
+  String get agentLiveIdle;
+
+  /// No description provided for @agentLiveEnd.
+  ///
+  /// In zh, this message translates to:
+  /// **'结束'**
+  String get agentLiveEnd;
+
+  /// No description provided for @agentLiveEndAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部结束'**
+  String get agentLiveEndAll;
+
+  /// No description provided for @agentLiveEndSession.
+  ///
+  /// In zh, this message translates to:
+  /// **'结束会话'**
+  String get agentLiveEndSession;
+
+  /// No description provided for @agentLiveEndTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'结束这个会话？'**
+  String get agentLiveEndTitle;
+
+  /// No description provided for @agentLiveEndAllTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count, plural, other{结束这 {count} 个会话？}}'**
+  String agentLiveEndAllTitle(int count);
+
+  /// No description provided for @agentLiveEndBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'它还在工作，结束后这一轮不会做完。对话记录会留着，之后发消息可以接着聊。'**
+  String get agentLiveEndBody;
+
+  /// No description provided for @agentLiveEndFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能结束：{detail}'**
+  String agentLiveEndFailed(String detail);
+
+  /// No description provided for @agentLiveNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'Agent 只在对话用到时启动，空闲一阵后自动结束。结束后记录还在，发消息会接着它继续。'**
+  String get agentLiveNote;
+
+  /// No description provided for @terminalOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'现在打不开终端'**
+  String get terminalOpenFailed;
+
+  /// No description provided for @terminalRunThere.
+  ///
+  /// In zh, this message translates to:
+  /// **'在终端运行'**
+  String get terminalRunThere;
 
   /// No description provided for @agentSlashGroupApp.
   ///

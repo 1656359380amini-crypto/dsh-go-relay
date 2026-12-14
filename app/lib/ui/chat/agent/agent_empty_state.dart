@@ -5,7 +5,7 @@
 //                   ✳              ← the agent's mark, bare, where the whale tail stands
 //              Claude Agent
 //         由 Claude 驱动的编程 Agent    ← 「正在启动…」 while it starts
-//          ⛨ 默认 ⌄  ▢ dsh-app ⌄      ← DSH's options row: the permission mode, the folder
+//    ⚙ Claude Agent ⌄  ⛨ 默认 ⌄  ▢ dsh-app ⌄   ← DSH's options row: the engine, the mode, the folder
 //
 //   ┌ ▣ 讲讲这个项目 ┐ ┌ ▣ 找个 bug 修掉 ┐
 //   └ 结构、入口和运行 ┘ └ 复现、修好再验证 ┘
@@ -28,6 +28,7 @@ import '../../../state/agent_settings_state.dart';
 import '../../../state/session_search.dart' show folderLabel;
 import '../../../state/settings_state.dart';
 import '../../../state/workspaces_state.dart' show selectedWorkspaceProvider, workspaceTitle;
+import '../../remote/agent_engine_bar.dart' show showAgentEngineSheet;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../../workspace/workspace_switcher.dart' show showWorkspaceSheet;
@@ -132,6 +133,16 @@ class AgentEmptyState extends ConsumerWidget {
           : WrapAlignment.center,
       spacing: 2,
       children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 190),
+          child: SetupItem(
+            icon: AppIcons.engine,
+            label: label,
+            semanticsLabel: '${l10n.agentBackendGroup}: $label',
+            onTapHint: l10n.viewNewChatChange,
+            onTap: () => showAgentEngineSheet(context),
+          ),
+        ),
         if (modes.isNotEmpty)
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 190),

@@ -1936,7 +1936,35 @@ class L10nZh extends L10n {
   String get agentBackendUseAnyway => '仍然使用';
 
   @override
-  String get agentBackendBackToDsh => '回到 DSH 的对话';
+  String get agentOpenTooMany => '主机上同时运行的 Agent 会话满了，先结束一个';
+
+  @override
+  String agentOpenNotInstalled(String name) {
+    return '主机上还没装好 $name，装好再试';
+  }
+
+  @override
+  String agentOpenSignIn(String name) {
+    return '$name 还没登录，登录后再试';
+  }
+
+  @override
+  String get agentOpenTimeout => '主机迟迟没有回应，稍后再试';
+
+  @override
+  String get agentOpenGone => '这个会话在主机上已经不在了，开个新对话吧';
+
+  @override
+  String get agentSessionEnded => '这个会话在主机上停了，再发消息会接着它继续';
+
+  @override
+  String get agentOpeningSession => '正在打开会话';
+
+  @override
+  String get agentAsleep => '已休眠';
+
+  @override
+  String get agentWaking => '正在唤醒';
 
   @override
   String agentLoginTitle(String name) {
@@ -2720,6 +2748,53 @@ class L10nZh extends L10n {
 
   @override
   String get agentsAfterInstall => '装好以后，在这里登录、配置 API Key，并设置新对话用的模型和权限。';
+
+  @override
+  String get agentsPick => '选择 Agent';
+
+  @override
+  String get agentLiveTitle => '正在运行';
+
+  @override
+  String get agentLiveWaiting => '等你确认';
+
+  @override
+  String get agentLiveIdle => '空闲';
+
+  @override
+  String get agentLiveEnd => '结束';
+
+  @override
+  String get agentLiveEndAll => '全部结束';
+
+  @override
+  String get agentLiveEndSession => '结束会话';
+
+  @override
+  String get agentLiveEndTitle => '结束这个会话？';
+
+  @override
+  String agentLiveEndAllTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '结束这 $count 个会话？');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentLiveEndBody => '它还在工作，结束后这一轮不会做完。对话记录会留着，之后发消息可以接着聊。';
+
+  @override
+  String agentLiveEndFailed(String detail) {
+    return '没能结束：$detail';
+  }
+
+  @override
+  String get agentLiveNote => 'Agent 只在对话用到时启动，空闲一阵后自动结束。结束后记录还在，发消息会接着它继续。';
+
+  @override
+  String get terminalOpenFailed => '现在打不开终端';
+
+  @override
+  String get terminalRunThere => '在终端运行';
 
   @override
   String get agentSlashGroupApp => 'App';

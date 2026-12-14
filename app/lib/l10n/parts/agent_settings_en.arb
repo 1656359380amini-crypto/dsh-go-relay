@@ -131,5 +131,19 @@
   "agentControlModeAgyDefault": "Edits files on its own; asks before running commands",
   "agentControlModeAgyAuto": "Does most things on its own; still asks before what can't be undone",
   "agentSettingsDefaultsUnknownModels": "Model and thinking depth",
-  "agentsAfterInstall": "Once installed: sign in, set up API keys, and choose the model and permissions new chats start with here."
+  "agentsAfterInstall": "Once installed: sign in, set up API keys, and choose the model and permissions new chats start with here.",
+  "agentsPick": "Choose an agent",
+  "agentLiveTitle": "Running now",
+  "agentLiveWaiting": "Waiting for you",
+  "agentLiveIdle": "Idle",
+  "agentLiveEnd": "End",
+  "agentLiveEndAll": "End all",
+  "agentLiveEndSession": "End session",
+  "agentLiveEndTitle": "End this session?",
+  "agentLiveEndAllTitle": "{count, plural, one{End this session?} other{End these {count} sessions?}}",
+  "agentLiveEndBody": "It is still working; ending it leaves this turn unfinished. The conversation stays, and a later message picks it up again.",
+  "agentLiveEndFailed": "Couldn't end it: {detail}",
+  "agentLiveNote": "An agent starts only when a chat needs it and ends itself after idling a while. Its conversation stays; a later message picks it up again.",
+  "terminalOpenFailed": "The terminal can't be opened right now",
+  "terminalRunThere": "Run in the terminal"
 }

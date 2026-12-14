@@ -22,7 +22,10 @@ import 'agents_page.dart';
 /// (other agents, sign-in, keys, defaults) is one row away, on [AgentsPage].
 /// Absent when the Host cannot run external agents.
 class AgentBackendSection extends ConsumerWidget {
-  const AgentBackendSection({super.key});
+  const AgentBackendSection({super.key, this.title = true});
+
+  /// The group's own heading; off where the sheet around it already says it.
+  final bool title;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,7 +43,7 @@ class AgentBackendSection extends ConsumerWidget {
     final installs = ref.watch(agentInstallsProvider);
 
     return SheetGroup(
-      title: l10n.agentBackendGroup,
+      title: title ? l10n.agentBackendGroup : null,
       margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
       children: [
         _row(
