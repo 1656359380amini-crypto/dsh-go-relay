@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 
 const schema = JSON.parse(readFileSync(new URL('../schema/view.schema.json', import.meta.url), 'utf8'))
 const spec = schema['x-dsh-go'].v2Styles
+let fontSizes
 const numberColor = value => Number.parseInt(value.slice(1), 16)
 const palette = Object.fromEntries(Object.entries(spec.namedColors).map(([key, value]) => [key, numberColor(value)]))
 const pair = value => [value, value]
@@ -152,7 +153,7 @@ export function readStyle(raw, path, ctx) {
   const type = raw.type
   const layout = type === 'stack' || type === 'row'
   const textNode = ['text', 'metric', 'callout'].includes(type)
-  const size = choice(style.size, Object.keys(spec.fontPixels), type === 'metric' ? 'title' : 'body', `${styleAt}.size`, ctx)
+  const size = choice(style.size, fontSizes ??= Object.keys(spec.fontPixels), type === 'metric' ? 'title' : 'body', `${styleAt}.size`, ctx)
   const weight = choice(style.weight, spec.weights, type === 'metric' ? 'semibold' : 'regular', `${styleAt}.weight`, ctx)
   let card = choice(style.card, ['plain', 'surface', 'tinted', 'outlined'], 'plain', `${styleAt}.card`, ctx)
   if (!layout && card !== 'plain') {
