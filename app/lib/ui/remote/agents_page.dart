@@ -29,6 +29,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_install_state.dart';
+import '../../state/agent_live_state.dart';
 import '../../state/connection_state.dart';
 import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
@@ -131,7 +132,7 @@ class AgentsPage extends ConsumerWidget {
       ),
       children: [
         AgentLiveCard(
-          live: snapshot.value?.live ?? const [],
+          live: ref.watch(agentLiveProvider).value ?? snapshot.value?.live ?? const [],
           labelOf: (id) => backends.where((b) => b.id == id).firstOrNull?.label ?? id,
         ),
         ListPageCard(
@@ -161,6 +162,7 @@ class AgentsPage extends ConsumerWidget {
           ],
         ),
         FeatureNote(l10n.agentsNote),
+        const AgentHostLimitsCard(),
       ],
     );
   }

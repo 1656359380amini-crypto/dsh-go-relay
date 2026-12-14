@@ -2800,6 +2800,38 @@ class L10nZh extends L10n {
   String get terminalCommandHint => '在这个对话的文件夹里打开终端';
 
   @override
+  String agentLiveIdleFor(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(minutes, locale: localeName, other: '空闲 $minutes 分钟');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentLimitsTitle => '运行与回收';
+
+  @override
+  String get agentLimitsIdle => '空闲多久后结束';
+
+  @override
+  String get agentLimitsIdleNow => '立即';
+
+  @override
+  String agentLimitsIdleMinutes(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(minutes, locale: localeName, other: '$minutes 分钟');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentLimitsMax => '最多同时运行';
+
+  @override
+  String get agentLimitsNote => '只有空闲、而且没有打开着的会话才会被结束；正在工作或等你确认的不会。';
+
+  @override
+  String agentLimitsFailed(String detail) {
+    return '没能改：$detail';
+  }
+
+  @override
   String get agentSlashGroupApp => 'App';
 
   @override

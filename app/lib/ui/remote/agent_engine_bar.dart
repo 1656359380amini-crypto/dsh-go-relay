@@ -8,6 +8,7 @@
 
 import 'dart:async';
 
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,10 +16,12 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_known_state.dart';
+import '../../state/agent_live_state.dart';
 import '../chat/agent/agent_mark.dart';
 import '../common/app_sheet.dart';
 import '../common/pressable.dart';
 import '../common/sheet_title_bar.dart';
+import '../common/status_chip.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agent_backend_section.dart';
@@ -42,6 +45,15 @@ class AgentEngineBar extends ConsumerWidget {
     final choice = ref.watch(agentBackendChoiceProvider);
     final agents = ref.watch(knownAgentsProvider);
     if (agents.isEmpty) return const SizedBox.shrink();
+    // What each is doing, asked only while the drawer is on screen.
+    final live = TickerMode.valuesOf(context).enabled
+        ? ref.watch(agentLiveProvider).value ?? const <AgentLiveSession>[]
+        : const <AgentLiveSession>[];
+    StatusTone? toneOf(String id) {
+      final mine = live.where((s) => s.backendId == id);
+      if (mine.any((s) => s.status == 'requires-action')) return StatusTone.warn;
+      return mine.any((s) => s.status == 'running') ? StatusTone.busy : null;
+    }
 
     void push(Route<void> route) {
       unawaited(Navigator.of(context).push(route));
@@ -69,6 +81,7 @@ class AgentEngineBar extends ConsumerWidget {
                       id: agent.id,
                       label: agent.label,
                       selected: choice == agent.id,
+                      tone: toneOf(agent.id),
                       // Signing in first; that page chooses it once it can run.
                       onTap: () => agent.signInMissing
                           ? push(AgentSignInPage.route(agent.id, choose: true))
@@ -93,7 +106,11 @@ class AgentEngineBar extends ConsumerWidget {
 
 /// The drawer's quiet filter capsule (CapsuleChoiceChip) with an agent's mark.
 class _EngineCapsule extends StatelessWidget {
-  const _EngineCapsule({required this.id, required this.label, required this.selected, required this.onTap});
+  const _EngineCapsule({required this.id, required this.label, required this.selected, required this.onTap, this.tone});
+
+  /// A session of it is working ([StatusTone.busy]) or waits for an answer
+  /// ([StatusTone.warn]): a dot after its name.
+  final StatusTone? tone;
 
   final String id;
   final String label;
@@ -137,6 +154,7 @@ class _EngineCapsule extends StatelessWidget {
               children: [
                 AgentGlyph(id: id, label: label, size: 15, color: ink),
                 Text(label, maxLines: 1, style: theme.textTheme.labelLarge?.copyWith(fontSize: 13, color: ink)),
+                if (tone case final tone?) AnimatedStatusDot(tone: tone, size: 6),
               ],
             ),
           ),

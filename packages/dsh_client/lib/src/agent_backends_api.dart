@@ -145,6 +145,9 @@ class AgentLiveSession {
     this.title,
     this.turn,
     this.cost,
+    this.startedAt,
+    this.lastActive,
+    this.clients,
   });
 
   factory AgentLiveSession.fromJson(Object? json) {
@@ -159,8 +162,22 @@ class AgentLiveSession {
       title: asString(map['title']),
       turn: _turnOf(map),
       cost: AgentSessionCost.fromJson(map['cost']),
+      startedAt: _instant(map['startedAt']),
+      lastActive: _instant(map['lastActive']),
+      clients: asInt(map['clients']),
     );
   }
+
+  static DateTime? _instant(Object? ms) => switch (asInt(ms)) {
+    final value? when value > 0 => DateTime.fromMillisecondsSinceEpoch(value),
+    _ => null,
+  };
+
+  /// When its process started, when it last did anything, and how many
+  /// observers are attached; null from a Host that does not say.
+  final DateTime? startedAt;
+  final DateTime? lastActive;
+  final int? clients;
 
   /// The turn running when this was read.
   final AgentTurnTarget? turn;
@@ -193,6 +210,29 @@ class AgentBackendsSnapshot {
 
   final List<AgentBackendInfo> backends;
   final List<AgentLiveSession> live;
+}
+
+/// How long the Host keeps an idle session nobody watches before ending it
+/// (0: at once), and how many may be live together.
+class AgentHostSettings {
+  const AgentHostSettings({required this.idleMinutes, required this.maxLive, this.phone = false});
+
+  factory AgentHostSettings.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return AgentHostSettings(
+      idleMinutes: asInt(map['idleMinutes']) ?? 10,
+      maxLive: asInt(map['maxLive']) ?? 2,
+      phone: asBool(map['phone']) ?? false,
+    );
+  }
+
+  static const idleChoices = [0, 5, 10, 30, 60];
+
+  final int idleMinutes;
+  final int maxLive;
+
+  /// The Host is this phone's own runtime.
+  final bool phone;
 }
 
 /// A saved session of one backend (the resume list).
@@ -528,6 +568,15 @@ class AgentChannel {
   /// Ends the session on the Host (its process stops).
   Future<void> close(String key) => request('close', {'key': key});
 
+  /// Ends every live session of [backend] (all backends when null), working
+  /// ones too; how many there were.
+  Future<int> closeAll({String? backend}) async =>
+      asInt(asMapOrEmpty(await request('close-all', {'backend': ?backend}))['closed']) ?? 0;
+
+  /// The Host's session limits; given a value, sets it first.
+  Future<AgentHostSettings> settings({int? idleMinutes, int? maxLive}) async =>
+      AgentHostSettings.fromJson(await request('settings', {'idleMinutes': ?idleMinutes, 'maxLive': ?maxLive}));
+
   /// [placement] while a turn runs: `steer` (told at its next step) or
   /// `followup` (after it); `turn` when idle. [images] must already be within
   /// the session's [AgentImageLimits]; the Host refuses the input otherwise.
@@ -800,14 +849,17 @@ extension AgentBackendsApi on DshClient {
   bool get canReachAgentBackends => carrier is DshHttpCarrier ||
       (supportsEndpoint(agentBackendsCallEndpoint) && supportsEndpoint(agentBackendsWatchEndpoint));
 
-  Future<AgentBackendsSnapshot> agentBackends({String lang = 'zh', bool refresh = false}) async {
+  /// [only]: detect just these backends (the rest keep what the Host last
+  /// found); empty detects none, which is how to read [AgentBackendsSnapshot.live]
+  /// without starting anything. An older Host ignores it and detects them all.
+  Future<AgentBackendsSnapshot> agentBackends({String lang = 'zh', bool refresh = false, List<String>? only}) async {
     if (carrier is! DshHttpCarrier) {
-      return AgentBackendsSnapshot.fromJson(await _agentRemoteCall(this, {'op': 'list', 'lang': lang, 'refresh': refresh},
-          const Duration(seconds: 45)));
+      return AgentBackendsSnapshot.fromJson(await _agentRemoteCall(this,
+          {'op': 'list', 'lang': lang, 'refresh': refresh, 'only': ?only}, const Duration(seconds: 45)));
     }
     final response = await _agentConnection().get(
       agentBackendsPath,
-      query: {'lang': lang, if (refresh) 'refresh': '1'},
+      query: {'lang': lang, if (refresh) 'refresh': '1', if (only != null) 'only': jsonEncode(only)},
       timeout: const Duration(seconds: 45),
     );
     return AgentBackendsSnapshot.fromJson(_agentJson(agentBackendsPath, response));

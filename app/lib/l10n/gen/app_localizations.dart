@@ -5186,6 +5186,54 @@ abstract class L10n {
   /// **'在这个对话的文件夹里打开终端'**
   String get terminalCommandHint;
 
+  /// No description provided for @agentLiveIdleFor.
+  ///
+  /// In zh, this message translates to:
+  /// **'{minutes, plural, other{空闲 {minutes} 分钟}}'**
+  String agentLiveIdleFor(int minutes);
+
+  /// No description provided for @agentLimitsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行与回收'**
+  String get agentLimitsTitle;
+
+  /// No description provided for @agentLimitsIdle.
+  ///
+  /// In zh, this message translates to:
+  /// **'空闲多久后结束'**
+  String get agentLimitsIdle;
+
+  /// No description provided for @agentLimitsIdleNow.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即'**
+  String get agentLimitsIdleNow;
+
+  /// No description provided for @agentLimitsIdleMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{minutes, plural, other{{minutes} 分钟}}'**
+  String agentLimitsIdleMinutes(int minutes);
+
+  /// No description provided for @agentLimitsMax.
+  ///
+  /// In zh, this message translates to:
+  /// **'最多同时运行'**
+  String get agentLimitsMax;
+
+  /// No description provided for @agentLimitsNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'只有空闲、而且没有打开着的会话才会被结束；正在工作或等你确认的不会。'**
+  String get agentLimitsNote;
+
+  /// No description provided for @agentLimitsFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能改：{detail}'**
+  String agentLimitsFailed(String detail);
+
   /// No description provided for @agentSlashGroupApp.
   ///
   /// In zh, this message translates to:

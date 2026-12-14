@@ -1739,6 +1739,35 @@
   "terminalOpenFailed": "现在打不开终端",
   "terminalRunThere": "在终端运行",
   "terminalCommandHint": "在这个对话的文件夹里打开终端",
+  "agentLiveIdleFor": "{minutes, plural, other{空闲 {minutes} 分钟}}",
+  "@agentLiveIdleFor": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "agentLimitsTitle": "运行与回收",
+  "agentLimitsIdle": "空闲多久后结束",
+  "agentLimitsIdleNow": "立即",
+  "agentLimitsIdleMinutes": "{minutes, plural, other{{minutes} 分钟}}",
+  "@agentLimitsIdleMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "agentLimitsMax": "最多同时运行",
+  "agentLimitsNote": "只有空闲、而且没有打开着的会话才会被结束；正在工作或等你确认的不会。",
+  "agentLimitsFailed": "没能改：{detail}",
+  "@agentLimitsFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "agentSlashGroupApp": "App",
   "agentSlashModelHint": "换模型和思考深度",
   "agentSlashDetailsLabel": "详情",
