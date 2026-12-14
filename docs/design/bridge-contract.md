@@ -55,6 +55,14 @@
 
 `canReachAgentBackends` 只表示本地载体会路由，不表示远端已放行。外部 `ds-harness-remote` Host 要把这三个端点加入 allowlist（watch 归为流），旧 Host 的拒绝原样上抛。
 
+## 外部 Agent 会话目录缓存
+
+WS channel 的 `{op:'sessions',backend,cwd?,cached:true}` 按后端与 cwd 读取主机内存中最近一次成功的目录。命中时立即回 `{sessions}`，同时在后台刷新；刷新成功后，向该请求所在的通道推送 `{op:'sessions',backend,cwd,sessions}`，推送一定在该请求的旧值回包之后。未给 cwd 或空字符串都表示所有项目，推送的 cwd 为 `null`；其他 cwd 保留请求原值，不做路径归一化。各后端、各 cwd 的缓存互不混用。
+
+未命中时等待一次现读，只返回该结果；同一范围正在进行的缓存请求共用这次读取。命中后的并发刷新也共用正在进行的读取。刷新失败保留已有成功值，不发送成功推送；较早开始的查询晚于较新的成功查询结束时，不覆盖较新成功值。缓存只在当前 hub 生命周期内保留；删除自定义后端、变更 API Key、登录结束或安装结束会使该后端目录失效，失效前尚未完成的查询不能重新填回旧目录。后台查询也纳入 hub 的关闭等待；通道关闭只解除它对刷新结果的观察，不取消其他观察者共用的查询。
+
+省略 `cached` 仍每次现读。HTTP GET `/agent-backends/sessions` 与 Remote `agentBackends/call` 的 `sessions` 目前也保持现读；Remote watch 仍只接受已有 live key，不提供目录缓存推送。当前 Dart 客户端继续使用现有现读入口，WS 缓存字段不表示客户端已经接入刷新通知。
+
 ## App 执行主机通道
 
 本机 profile 启用上游 `@deepseek-ai/dsh-client-ui-exec-host` 套件，并将桥配置 `appExecHosts` 设为 `true`，才会把 App 保存的 SSH 电脑登记进上游 `execHosts`。桥默认不开启此通道；远程 DSH 仍沿用上游 SSH config provider。App 使用 `localConnectionProvider` 的 HTTP carrier，目标必须是 loopback；不会随当前选中的远程 DSH 连接发送手机主机列表。Android 与 OHOS 由 `app/lib/app.dart` 自动订阅 `app/lib/state/exec_host_bridge_state.dart` 的通道，iOS 不自动启用。通道随前台生命周期工作：进入 hidden/paused/detached 时关闭 WS 并收尾 App 持有的 SSH 作业，回前台重新握手、同步主机清单，不重放旧命令。OHOS 既有远程连接后台服务不为该通道保活；关闭 SSH 通道不证明远端进程已经退出。
