@@ -78,7 +78,7 @@ export function createHostTerminalRemote(ctx, { getManager, available }) {
     const invocation = owner(invocationCtx, signal);
     attachmentIdentity(id, attachmentId);
     const entry = attachments.get(`${id}/${attachmentId}`);
-    if (!entry || entry.peerSignal !== invocation.peer.signal) throw refused('read-only');
+    if (!entry) throw refused('read-only');
     if (!entry.writable) throw refused(entry.running ? 'read-only' : 'not-running');
     const limits = entry.limits;
     if (command.type === 'write') {
@@ -135,7 +135,7 @@ export function createHostTerminalRemote(ctx, { getManager, available }) {
         const key = `${id}/${attachmentId}`;
         if (attachments.has(key)) throw badRequest('Terminal attachment identity is already following');
         const entry = {
-          queue: inputQueue(), control, limits, peerSignal: invocation.peer.signal,
+          queue: inputQueue(), control, limits,
           sequence: 0, acknowledged: 0, bytes: 0, pending: new Map(), writable: false, running: true,
         };
         const close = () => {
