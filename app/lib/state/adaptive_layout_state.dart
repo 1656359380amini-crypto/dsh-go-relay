@@ -64,12 +64,12 @@ class LayoutPrefsController extends Notifier<LayoutPrefs> {
     }
   }
 
-  /// Applies after the stored values are in, so a late load can't undo a
-  /// toggle made right after launch.
-  Future<void> _save(String key, bool value, LayoutPrefs next) async {
+  /// Merges with the stored values once they are in, so choosing one column
+  /// can't undo the other column or the completed load.
+  Future<void> _save(String key, bool value, LayoutPrefs Function(LayoutPrefs) update) async {
     await _loaded;
     if (!ref.mounted) return;
-    state = next;
+    state = update(state);
     try {
       await (await SharedPreferences.getInstance()).setBool(key, value);
     } catch (_) {
@@ -77,9 +77,11 @@ class LayoutPrefsController extends Notifier<LayoutPrefs> {
     }
   }
 
-  Future<void> setSidebarOpen(bool open) => _save(sidebarKey, open, state.copyWith(sidebarOpen: open));
+  Future<void> setSidebarOpen(bool open) =>
+      _save(sidebarKey, open, (current) => current.copyWith(sidebarOpen: open));
 
-  Future<void> setPanelOpen(bool open) => _save(panelKey, open, state.copyWith(panelOpen: open));
+  Future<void> setPanelOpen(bool open) =>
+      _save(panelKey, open, (current) => current.copyWith(panelOpen: open));
 
   Future<void> togglePanel() async {
     await _loaded;
