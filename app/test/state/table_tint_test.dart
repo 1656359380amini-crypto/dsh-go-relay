@@ -1,9 +1,13 @@
 import 'dart:ui' show Color;
 
 import 'package:dsh_app/state/table_tint_state.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   // 三档只差在两个填充上：表头永远给一个色（透明也算），隔行给不给。
   const header = Color(0xFF112233);
   const stripe = Color(0x0A000000);
@@ -28,6 +32,24 @@ void main() {
       expect(fills.header.a, 0);
       expect(fills.stripe, isNull);
     });
+  });
+
+  group('TableTint controller', () {
+    for (final choice in [TableTint.fill, TableTint.follow]) {
+      test('an early ${choice.name} choice wins over the stored tint', () async {
+        SharedPreferences.setMockInitialValues({TableTintController.key: TableTint.none.name});
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        final saved = container.read(tableTintProvider.notifier).set(choice);
+        expect(container.read(tableTintProvider), choice);
+        final prefs = await SharedPreferences.getInstance();
+        await saved;
+
+        expect(container.read(tableTintProvider), choice);
+        expect(prefs.getString(TableTintController.key), choice.name);
+      });
+    }
   });
 
   group('TableTint storage', () {
