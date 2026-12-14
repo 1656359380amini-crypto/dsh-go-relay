@@ -129,8 +129,11 @@ test('a newer observer takes input, and disconnect during a write never replays 
   assert.equal((await oldOutput).data, 'visible');
   assert.equal((await nextOutput).data, 'visible');
   assert.deepEqual(f.writes, [['write', 'once']]);
-  const foreign = Object.create(f.remote); foreign.ctx = context();
-  await assert.rejects(foreign.write('term-1', 'next', 'not-my-attachment'), { code: 'terminal/control-unavailable' });
+  // Carriers independently supply live owner authority; the public contract
+  // does not require their Peer objects to be the same JavaScript instance.
+  const otherCarrier = Object.create(f.remote); otherCarrier.ctx = context();
+  await otherCarrier.write('term-1', 'next', 'cross-carrier');
+  assert.deepEqual(f.writes, [['write', 'once'], ['write', 'cross-carrier']]);
   await f.remote.close('term-1');
   await Promise.all([older.ended, next.ended]);
 });
