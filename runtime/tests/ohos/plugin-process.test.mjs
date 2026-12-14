@@ -185,3 +185,57 @@ test('manual plugin kill retains its exit signal without a cancellation error', 
   assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
   assert.equal(f.router.pluginNode.live.size, 0);
 });
+
+// Node's exec maxBuffer regression tests retain these decoded Chinese prefixes.
+// Its byte count detects overflow, but the remaining count slices the string.
+for (const entry of [
+  { name: 'stdout decoded prefix', label: 'stdout', text: '中文测试\n', maxBuffer: 10, expected: '中文测试\n', callback: true },
+  { name: 'stderr decoded prefix', label: 'stderr', text: '中文测试\n', maxBuffer: 3, expected: '中文测' },
+  { name: 'ASCII byte limit', label: 'stdout', text: '01234567', maxBuffer: 4, expected: '0123' },
+  { name: 'Buffer byte limit', label: 'stdout', text: '中文测试\n', maxBuffer: 10,
+    encoding: 'buffer', expected: Buffer.from('e4b8ade69687e6b58be8', 'hex') },
+]) test(`execFile multibyte output: ${entry.name}`, { timeout: 10000 }, async t => {
+  const f = await setup(t);
+  const source = 'if (require("node:worker_threads").isMainThread) throw Error("expected Worker");'
+    + `process.${entry.label}.write(${JSON.stringify(entry.text)});setInterval(()=>{},1000);`;
+  const options = { cwd: f.work, maxBuffer: entry.maxBuffer, ...(entry.encoding && { encoding: entry.encoding }) };
+  let child, pending;
+  if (entry.callback) {
+    pending = new Promise(resolve => {
+      child = f.cp.execFile('node', ['-e', source], options, (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+    });
+  } else {
+    const operation = promisify(f.cp.execFile)('node', ['-e', source], options);
+    child = operation.child;
+    pending = operation.then(value => ({ error: null, ...value }), error => ({ error, stdout: error.stdout, stderr: error.stderr }));
+  }
+  const errors = [], order = [], ended = [], chunkKinds = new Set();
+  child.on('error', error => errors.push(error));
+  for (const name of ['spawn', 'exit', 'close']) child.on(name, () => order.push(name));
+  for (const label of ['stdout', 'stderr']) child[label].on('end', () => ended.push(label));
+  child[entry.label].on('data', chunk => chunkKinds.add(Buffer.isBuffer(chunk) ? 'Buffer' : typeof chunk));
+  const done = closed(child), result = await pending, outcome = await done;
+  const output = result[entry.label], other = result[entry.label === 'stdout' ? 'stderr' : 'stdout'];
+  t.diagnostic(JSON.stringify({ node: process.version, platform: process.platform,
+    jitless: process.execArgv.includes('--jitless'), webAssembly: typeof WebAssembly,
+    errorCode: result.error?.code, output: Buffer.isBuffer(output) ? output.toString('hex') : output,
+    outputBytes: Buffer.byteLength(output), chunkKinds: [...chunkKinds], readableEncoding: child[entry.label].readableEncoding,
+    outcome, killed: child.killed, order, ended, live: f.router.live.size }));
+  assert.equal(result.error?.code, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+  assert.equal(result.error.message, `${entry.label} maxBuffer length exceeded`);
+  assert.deepEqual(output, entry.expected);
+  assert.deepEqual(other, entry.encoding === 'buffer' ? Buffer.alloc(0) : '');
+  assert.deepEqual(outcome, { code: null, signal: 'SIGTERM' });
+  assert.equal(child.killed, true);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(order, ['spawn', 'exit', 'close']);
+  assert.deepEqual(ended.sort(), ['stderr', 'stdout']);
+  assert.equal(f.router.live.size, 0);
+  if (entry.encoding === 'buffer') {
+    assert.deepEqual([...chunkKinds], ['Buffer']);
+    assert.equal(child[entry.label].readableEncoding, null);
+  } else if (entry.name.endsWith('decoded prefix')) {
+    assert.deepEqual([...chunkKinds], ['string']);
+    assert.equal(child[entry.label].readableEncoding, 'utf8');
+  }
+});
