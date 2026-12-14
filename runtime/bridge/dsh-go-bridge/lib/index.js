@@ -402,7 +402,11 @@ export function apply(ctx, config) {
     const targetCtx = activeTaskCtx;
     return taskMount ??= import("./companion/task-service.js")
       .then(({ activateCompanionTasks }) => activeTaskCtx === targetCtx ? activateCompanionTasks(targetCtx) : undefined)
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        // A settled attempt may have failed before publishing the task service.
+        if (activeTaskCtx === targetCtx && !targetCtx.get("dshGoCompanionTasks")) taskMount = undefined;
+      });
   };
   ctx.inject(["storageDomain", "fs", "agents", "sessions", "sessionPersistence"], (taskCtx) => {
     activeTaskCtx = taskCtx;
