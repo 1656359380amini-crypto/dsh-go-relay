@@ -118,6 +118,16 @@ stdin 的 ACK 允许早于整帧发完；发送方逐帧等待 ACK，使 SSH 上
 
 图片输入格式错误为 `bad-image`，类型或能力不支持为 `unsupported`，数量或尺寸超限为 `image-limit`，字节超限为 `image-too-large`。这些拒绝都在占用 `clientMessageId` 和调用后端之前发生；暂存失败或会话在暂存期间关闭则以 `accepted:false` 回执结束，同样不调用后端。
 
+## 外部 Agent 后端检测
+
+`list` 可带 `only:[backendId,...]`，仍返回全部后端行，但只有点名的后端会触发检测；不带 `only` 保持既有全后端检测行为。`only:[]` 不触发任何检测。点名后端仍沿用 30 秒、同 cwd/语言的检测缓存，`refresh:true` 只强制刷新点名项。未点名项保留最近一次检测结果，即使该结果已超出 TTL 或来自之前的 cwd/语言，也不会为了这次 list 启动它的命令。
+
+从未检测过且本次未点名的行带 `unknown:true`，省略 `installed` 和 `install`；这表示未检测，不能当成未安装。已检测行沿用原结果字段，不带 `unknown`。未知行不占检测缓存，因此以后点名它或省略 `only` 仍会执行首次检测。`auth:'unknown'` 只表示认证状态未知，与此字段不同。
+
+已安装 ACP 的行带 `resumable:true`，表示其 catalog 可以接受会话列表请求；这不保证 agent 支持 `session/list`，不支持时返回空列表。首次列会话时才探测此能力；普通 detect 只查命令及可选版本，不启动 ACP 会话。并发检测暂时清理 catalog 不改变未点名行上次已安装的结果。
+
+HTTP `GET/HEAD /dsh-go/v1/agent-backends` 使用单个 `only` 查询值编码 JSON 数组，例如 `only=["codex"]`、`only=[]`（实际 URL 应编码查询值），与 channel/Remote 的数组语义相同。`only` 必须是非空后端 ID 字符串组成的数组（数组本身可空），ID 沿用 128 字符上限；类型不符或 HTTP JSON 解析失败报 `bad-request`（HTTP 400），不启动任何检测。省略该参数与空数组不同。
+
 ## 外部 Agent 安装
 
 未安装且当前宿主支持安装的后端，其列表行带 `install:{kind,version}`。`install` 命令接受 `backend`；安装进度仍为 `{op:'install-progress',backend,requestId,stage,...}`，最终结果为 `{ok:true}` 或 `{ok:false,tail}`，与通道自身的请求回执分开。相同后端的并发请求共享一次安装和各自的进度订阅，不同后端有独立任务；关闭中枢会取消并等待所有安装任务结算。

@@ -85,7 +85,7 @@ export function createAgentCommands(hub, {
       return hub.removeApiKey(str(message.backend, 128) ?? '', str(message.keyId, 128) ?? '');
     },
     async list(message) {
-      return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true }), live: hub.liveSessions() };
+      return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true, only: message.only }), live: hub.liveSessions() };
     },
     settings(message) {
       const { idleMinutes, maxLive } = message;

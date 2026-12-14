@@ -158,31 +158,36 @@ export class AgentHub {
   }
 
   /** Every backend with what detection found on this host. */
-  async list({ locale, refresh = false, cwd = process.cwd() } = {}) {
+  async list({ locale, refresh = false, cwd = process.cwd(), only } = {}) {
+    if (only !== undefined && (!Array.isArray(only) || only.some(id => typeof id !== 'string' || !id || id.length > 128))) {
+      throw new AgentError('bad-request', 'only must be an array of backend ids');
+    }
     const { module, backends } = await this.#backends();
     const rows = await Promise.all([...backends.values()].map(async backend => {
       const host = this.#host(backend.id, cwd, locale);
       const cached = this.#detected.get(backend.id);
-      let detection = !refresh && cached?.cwd === cwd && cached.locale === host.locale()
-        && Date.now() - cached.at < DETECT_TTL_MS ? cached.detection : undefined;
-      if (detection === undefined) {
+      const selected = only === undefined || only.includes(backend.id);
+      let detection = cached?.detection;
+      if (selected && (detection === undefined || refresh || cached.cwd !== cwd || cached.locale !== host.locale()
+        || Date.now() - cached.at >= DETECT_TTL_MS)) {
         detection = await this.#detect(backend, host);
         this.#detected.set(backend.id, { at: Date.now(), cwd, locale: host.locale(), detection });
       }
-      const install = !detection.installed && installationOf(backend.id, module);
+      const install = detection?.installed === false && installationOf(backend.id, module);
       const apiKey = API_KEY_BACKENDS.has(backend.id) ? activeApiKey(this.#dataDir(backend.id), backend.id) : undefined;
       return {
         id: backend.id,
         label: backend.descriptor.label,
         kind: kindOf(backend.id),
         ...(backend.id.startsWith('acp:custom-') ? { custom: true } : {}),
-        ...detection,
+        ...(detection ?? { unknown: true }),
         // Claude's login needs a browser callback on the host, which the App cannot give.
         ...(backend.id === 'claude' ? { loginInSession: false } : {}),
         ...(install ? { install: { kind: install.kind, version: install.version } } : {}),
         // What new sessions run on instead of the account sign-in.
         ...(apiKey ? { apiKey } : {}),
-        resumable: backend.catalog !== undefined,
+        // ACP detection may clear its catalog while another list uses the previous result.
+        resumable: kindOf(backend.id) === 'acp' ? detection?.installed === true : backend.catalog !== undefined,
       };
     }));
     return rows;

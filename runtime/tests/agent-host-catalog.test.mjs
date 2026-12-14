@@ -10,7 +10,8 @@ function fixture(t) {
   const calls = [];
   const backend = id => ({
     id, descriptor: { label: id },
-    async detect() { return { installed: true }; },
+    // Installed ACP agents offer a catalog; this row represents an absent command.
+    async detect() { return { installed: id !== 'acp:plain' }; },
     async open() { calls.push(['open', id]); throw new Error('catalog must not open a session'); },
   });
   const [claude, codex, plain, saved] = ['claude', 'codex', 'acp:plain', 'acp:saved'].map(backend);
