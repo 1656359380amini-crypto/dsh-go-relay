@@ -220,7 +220,8 @@ final class IOSPhoneBridge: NSObject, URLSessionTaskDelegate {
         !request.owner.sessionId.isEmpty, !request.owner.callId.isEmpty else { return }
       active = request
       operation = Task { [weak self] in
-        guard let self else { return }
+        // A cancelled task may enter after this bridge has been prepared again.
+        guard let self, !Task.isCancelled, self.current(request) else { return }
         let kind = request.action.kind
         if kind.hasPrefix("system-") {
           let current = { [weak self] in
@@ -240,6 +241,7 @@ final class IOSPhoneBridge: NSObject, URLSessionTaskDelegate {
           if kind.hasPrefix("runner-"), !IOSPhoneControl.shared.enabled || IOSPhoneControl.shared.isPaused {
             _ = try? await self.post("result", ["id": request.id,
               "text": IOSPhoneControl.shared.isPaused ? "手机操控已暂停；请回到 App，由用户确认继续。" : "手机操控已关闭，请在 DSH Go 设置中开启。", "isError": true])
+            guard self.current(request) else { return }
             self.active = nil; self.operation = nil
             return
           }
