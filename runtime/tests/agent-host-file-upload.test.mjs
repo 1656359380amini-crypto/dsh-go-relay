@@ -70,4 +70,29 @@ for (const [name, Hub, commands, run] of [['host', HostHub, hostCommands, hostRu
     assert.deepEqual(readdirSync(f.uploads), []);
     fails(await f.put({ name: 'late.txt', data: b64('x') }), 'not-live');
   });
+
+  test(`${name}: failed file publication stays cleanup-owned without accepting another chunk`, {
+    // This real I/O fixture relies on Linux's UTF-8 file-name byte limit.
+    skip: process.platform !== 'linux',
+  }, async t => {
+    const f = await fixture(t, Hub, commands, run);
+    const published = ok(await f.put({ name: 'keep.txt', data: b64('published') }));
+    const fileName = `${'文'.repeat(86)}.txt`; // 90 characters pass the API; 262 bytes cannot be renamed here.
+    const single = await f.put({ name: fileName, data: b64('single') });
+    fails(single, 'failed');
+    assert.match(single.error.message, /ENAMETOOLONG/);
+    const { upload } = ok(await f.put({ name: fileName, data: b64('first'), more: true }));
+    const final = await f.put({ name: fileName, data: b64('last'), upload });
+    fails(final, 'failed');
+    assert.match(final.error.message, /ENAMETOOLONG/);
+    const parts = readdirSync(f.uploads).filter(file => file.endsWith('.part'));
+    const bytes = () => parts.map(file => readFileSync(join(f.uploads, file), 'utf8')).sort();
+    assert.equal(parts.length, 2);
+    assert.deepEqual(bytes(), ['firstlast', 'single']);
+    fails(await f.put({ name: fileName, data: b64('again'), upload, more: true }), 'not-found');
+    assert.deepEqual(bytes(), ['firstlast', 'single'], 'a finished upload cannot append the final data twice');
+    await f.hub.dispose();
+    assert.deepEqual(readdirSync(f.uploads), ['keep.txt']);
+    assert.equal(readFileSync(published.path, 'utf8'), 'published');
+  });
 }
