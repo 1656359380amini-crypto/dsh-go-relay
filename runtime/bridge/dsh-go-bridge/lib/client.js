@@ -246,30 +246,61 @@ window.__ModuleLoader__.load({
 
 			let timer;
 			let lastSent = "";
-			const report = async () => {
+			let reporting;
+			let queued = false;
+			let forceReport = false;
+			let disposed = false;
+			const report = (force = false) => {
+				if (disposed) return Promise.resolve();
+				if (timer !== undefined) clearTimeout(timer);
 				timer = undefined;
-				const boot = window.__DSH_BOOT__;
-				const collected = collect();
-				if (!collected || !boot || typeof boot.rev !== "string") return;
-				const body = JSON.stringify({ bootRev: boot.rev, attribution: stampedFrom, unresolved: collected.unresolved, slots: collected.slots });
-				if (body === lastSent) return;
-				try {
-					const response = await fetch(new URL("dsh-go/v1/occupancy", document.baseURI), {
-						method: "POST",
-						credentials: "same-origin",
-						headers: { "content-type": "application/json" },
-						body,
-					});
-					if (response.ok) lastSent = body;
-				} catch {}
+				if (force) {
+					lastSent = "";
+					forceReport = true;
+				}
+				queued = true;
+				if (reporting) return reporting;
+				// Assign the shared promise before collection can finish synchronously.
+				reporting = Promise.resolve().then(async () => {
+					try {
+						while (queued && !disposed) {
+							queued = false;
+							const forced = forceReport;
+							forceReport = false;
+							// Recollect after the previous POST: its acknowledgement must not
+							// suppress a change back to an earlier, already acknowledged body.
+							const boot = window.__DSH_BOOT__;
+							const collected = collect();
+							if (!collected || !boot || typeof boot.rev !== "string") continue;
+							const body = JSON.stringify({ bootRev: boot.rev, attribution: stampedFrom, unresolved: collected.unresolved, slots: collected.slots });
+							if (!forced && body === lastSent) continue;
+							// A failed delivery may still have replaced the server's table.
+							lastSent = "";
+							try {
+								const response = await fetch(new URL("dsh-go/v1/occupancy", document.baseURI), {
+									method: "POST",
+									credentials: "same-origin",
+									headers: { "content-type": "application/json" },
+									body,
+								});
+								if (response.ok && !disposed) lastSent = body;
+							} catch {}
+						}
+					} finally {
+						reporting = undefined;
+					}
+				});
+				return reporting;
 			};
 			const schedule = () => {
+				if (disposed) return;
 				if (timer !== undefined) clearTimeout(timer);
 				timer = setTimeout(report, REPORT_DELAY_MS);
 			};
 			ctx.on("slots/changed", schedule);
 			ctx.on("connection/reset", () => {
 				lastSent = "";
+				forceReport = true;
 				schedule();
 			});
 			// Tab names live in their own registry; a rename or a new type reports too.
@@ -338,7 +369,11 @@ window.__ModuleLoader__.load({
 			ctx.effect(() => {
 				schedule();
 				return () => {
+					disposed = true;
+					queued = false;
+					forceReport = false;
 					if (timer !== undefined) clearTimeout(timer);
+					timer = undefined;
 				};
 			}, "dsh-go-bridge: occupancy report");
 
@@ -446,10 +481,7 @@ window.__ModuleLoader__.load({
 						const own = new Set([...masks.keys()].filter((id) => id.startsWith(`${key}\u0000`)).map((id) => id.slice(key.length + 1)));
 						return ((collected && collected.slots[key]) || []).map((o) => ({ ...o, masked: own.has(o.cell) && (filters.has(key) || isOfficial(o.package)) }));
 					},
-					report: () => {
-						lastSent = "";
-						return report();
-					},
+					report: () => report(true),
 					/** Right pane tab types on this page: [{id, kind, title?, guide, multiple?}]. */
 					rightPaneTabs: () => rightTabTypes().map(tabTypeInfo),
 					openTab,

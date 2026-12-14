@@ -5,16 +5,26 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import vm from 'node:vm';
+import { apply } from '../bridge/dsh-go-bridge/lib/index.js';
 
 const client = readFileSync(new URL('../bridge/dsh-go-bridge/lib/client.js', import.meta.url), 'utf8');
 
-async function bridgePage(t, { failFirst = true } = {}) {
+async function bridgePage(t, { failFirst = true, realBridge = false } = {}) {
   const posts = [];
   let server;
   let stored;
+  const routes = new Map();
+  const nodeCleanups = [];
   const start = async (port = 0) => {
     stored = undefined;
     server = createServer(async (req, res) => {
+      if (realBridge) {
+        const path = new URL(req.url, 'http://fixture.invalid').pathname;
+        const route = routes.get(path) ?? [...routes.values()].find(r => r.kind === 'prefix' && path.startsWith(r.path));
+        if (route) await route.handler(req, res);
+        else res.writeHead(404).end();
+        return;
+      }
       if (req.method === 'POST') {
         let body = '';
         for await (const chunk of req) body += chunk;
@@ -37,19 +47,44 @@ async function bridgePage(t, { failFirst = true } = {}) {
   await start();
   const port = server.address().port;
   const origin = `http://127.0.0.1:${port}/`;
+  if (realBridge) {
+    const webServer = {
+      tapIndex: () => () => {},
+      register(route) { routes.set(route.path, route); return () => routes.delete(route.path); },
+      registerUpgrade: () => () => {},
+      getOrigin: () => origin,
+    };
+    const services = new Map([
+      ['webServer', webServer], ['connection', { requestRejection: () => undefined }],
+      ['clientModules', { graph: () => ({ rev: 'unchanged-boot', entries: [] }) }],
+    ]);
+    const ctx = {
+      webServer, logger: { warn(error) { throw error; } }, on() {},
+      get: name => services.get(name), provide(name, value) { services.set(name, value); },
+      effect(fn) { const off = fn(); if (typeof off === 'function') nodeCleanups.push(off); },
+      inject(deps, fn) { if (deps.every(dep => services.has(dep))) fn(ctx); },
+    };
+    apply(ctx, { persist: false, guardRoutes: false });
+  }
   const listeners = new Map();
   const cleanups = [];
   const pending = new Set();
+  const reports = new Set();
+  const gates = [];
   const completed = new EventEmitter();
   let failures = 0;
   let reportRuns = 0;
+  let activePosts = 0;
+  let peakPosts = 0;
+  let nextGate;
   let disposed = false;
+  let registered = true;
   let plugin;
   const entry = { options: { id: 'visible', name: 'shell.overlay' }, registrant: 'ordinary' };
   const slots = {
     _register() {},
-    entries: () => [entry],
-    entriesOfSlot: () => [entry],
+    entries: () => registered ? [entry] : [],
+    entriesOfSlot: () => registered ? [entry] : [],
     snapshot: () => [{ type: 'slot', name: 'shell.overlay' }],
   };
   const loader = {
@@ -66,6 +101,9 @@ async function bridgePage(t, { failFirst = true } = {}) {
   };
   t.after(async () => {
     dispose();
+    for (const gate of gates) gate.release.resolve();
+    await Promise.all([...reports]);
+    for (const off of nodeCleanups.reverse()) await off();
     await close();
   });
   vm.runInNewContext(client, {
@@ -75,9 +113,12 @@ async function bridgePage(t, { failFirst = true } = {}) {
       const timer = setTimeout(() => {
         pending.delete(timer);
         reportRuns++;
-        Promise.resolve(fn()).then(
-          () => completed.emit('report'),
-          (error) => completed.emit('report', error),
+        const report = Promise.resolve(fn());
+        reports.add(report);
+        completed.emit('start');
+        report.then(
+          () => { reports.delete(report); completed.emit('report'); },
+          (error) => { reports.delete(report); completed.emit('report', error); },
         );
       }, ms);
       pending.add(timer);
@@ -85,8 +126,23 @@ async function bridgePage(t, { failFirst = true } = {}) {
     },
     clearTimeout(timer) { pending.delete(timer); clearTimeout(timer); },
     async fetch(...args) {
-      try { return await fetch(...args); }
+      const gate = nextGate;
+      nextGate = undefined;
+      activePosts++;
+      peakPosts = Math.max(peakPosts, activePosts);
+      if (realBridge) posts.push(JSON.parse(args[1].body));
+      try {
+        const response = await fetch(...args);
+        if (gate) {
+          // The real bridge has accepted the body; delay only delivery to the page.
+          gate.arrived.resolve();
+          await gate.release.promise;
+          if (gate.loseAck) throw new TypeError('HTTP acknowledgement lost');
+        }
+        return response;
+      }
       catch (error) { failures++; throw error; }
+      finally { activePosts--; }
     },
   });
   plugin.apply({
@@ -103,9 +159,26 @@ async function bridgePage(t, { failFirst = true } = {}) {
     origin, posts, pending, dispose, api: window.__dshGoBridge,
     get failures() { return failures; },
     get reportRuns() { return reportRuns; },
+    get peakPosts() { return peakPosts; },
     get stored() { return stored; },
     reset: () => { for (const fn of listeners.get('connection/reset') || []) fn(); },
     slotsChanged: () => { for (const fn of listeners.get('slots/changed') || []) fn('shell.overlay'); },
+    setRegistered(value) {
+      registered = value;
+      for (const fn of listeners.get('slots/changed') || []) fn('shell.overlay');
+    },
+    holdNextPost({ loseAck = false } = {}) {
+      const gate = { arrived: Promise.withResolvers(), release: Promise.withResolvers(), loseAck };
+      gates.push(gate); nextGate = gate;
+      return { arrived: gate.arrived.promise, release: () => gate.release.resolve() };
+    },
+    async inventory() {
+      const response = await fetch(new URL('dsh-go/v1/inventory', origin));
+      assert.equal(response.status, 200);
+      return response.json();
+    },
+    nextReportStart: () => once(completed, 'start', { signal: AbortSignal.timeout(6000) }),
+    async waitReports() { while (reports.size) await Promise.all([...reports]); },
     // Replace the HTTP fixture's memory while retaining the actual browser client closure.
     async restart() { await close(); await start(port); },
     async nextReport() {
@@ -167,4 +240,59 @@ test('disposing the page clears its pending report and removes the reset subscri
   await delay(1350);
   assert.equal(page.reportRuns, 0);
   assert.equal(page.posts.length, 0);
+});
+
+for (const loseAck of [false, true]) test(`occupancy returning to an acknowledged body reaches the bridge after the intervening POST (${loseAck ? 'lost' : 'delivered'} ACK)`, { timeout: 15000 }, async t => {
+  const page = await bridgePage(t, { failFirst: false, realBridge: true });
+  await page.nextReport();
+  const first = page.posts[0];
+  const gate = page.holdNextPost({ loseAck });
+  page.setRegistered(false);
+  await gate.arrived;
+  assert.deepEqual((await page.inventory()).slots, {});
+  const started = page.nextReportStart();
+  page.setRegistered(true);
+  await started;
+  gate.release();
+  await page.waitReports();
+  const current = await page.inventory();
+  assert.equal(current.slots['shell.overlay']?.[0]?.package, 'ordinary-plugin',
+    'the current table must include the restored live occupant without another page event');
+  assert.equal(current.occupancy.stale, false);
+  assert.equal(page.posts.length, 3);
+  assert.deepEqual(page.posts[2], first);
+  assert.equal(page.peakPosts, 1);
+  assert.equal(page.failures, loseAck ? 1 : 0);
+});
+
+test('an explicit force report waits behind an in-flight identical report and covers its refresh', { timeout: 15000 }, async t => {
+  const page = await bridgePage(t, { failFirst: false, realBridge: true });
+  await page.nextReport();
+  const gate = page.holdNextPost();
+  const firstForce = page.api.report();
+  await gate.arrived;
+  const secondForce = page.api.report();
+  assert.equal(page.posts.length, 2, 'only the first forced report may be in flight');
+  gate.release();
+  await Promise.all([firstForce, secondForce]);
+  assert.equal(page.posts.length, 3);
+  assert.deepEqual(page.posts[2], page.posts[0]);
+  assert.equal(page.peakPosts, 1);
+});
+
+test('disposing with a queued occupancy change does not start another POST after the old one settles', { timeout: 15000 }, async t => {
+  const page = await bridgePage(t, { failFirst: false, realBridge: true });
+  await page.nextReport();
+  const gate = page.holdNextPost();
+  page.setRegistered(false);
+  await gate.arrived;
+  const started = page.nextReportStart();
+  page.setRegistered(true);
+  await started;
+  page.dispose();
+  gate.release();
+  await page.waitReports();
+  assert.equal(page.posts.length, 2);
+  assert.equal(page.pending.size, 0);
+  assert.deepEqual((await page.inventory()).slots, {});
 });
