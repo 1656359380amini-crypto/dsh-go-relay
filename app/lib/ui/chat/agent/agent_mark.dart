@@ -25,7 +25,7 @@ import '../empty_actions.dart' show quietCardRim, quietChipFill;
     _ => null,
   };
   if (name == null) return null;
-  return (asset: 'assets/agents/$name.png', mono: const {'opencode', 'pi', 'goose'}.contains(name));
+  return (asset: 'assets/agents/$name.png', mono: const {'dsh', 'opencode', 'pi', 'goose'}.contains(name));
 }
 
 /// An agent's mark on a [size] tile: the host sheet's rows use 30, the new
@@ -34,8 +34,8 @@ class AgentMark extends StatelessWidget {
   const AgentMark({super.key, required String this.id, required String this.label, this.size = 30, this.quiet = false})
     : icon = null;
 
-  /// DSH itself: its pixel whale (dsh-TUI's logo) on the same tile, so it sits
-  /// in the list beside the agents as one of them.
+  /// DSH itself: its whale mark on the same tile, so it sits in the list
+  /// beside the agents as one of them.
   const AgentMark.dsh({super.key, this.size = 30, this.quiet = false}) : id = dshId, label = null, icon = null;
 
   /// The same tile around an app icon (「更多」, 自定义 Agent).
