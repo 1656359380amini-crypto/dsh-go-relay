@@ -297,6 +297,18 @@ export class AgentHub {
     }));
   }
 
+  /** Read a history page without allocating a live session. */
+  async preview(backendId, sessionId, options) {
+    const backend = (await this.#backends()).backends.get(backendId);
+    if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
+    if (!backend.catalog?.preview) throw new AgentError('unsupported', `${backendId} has no history preview`);
+    const query = backend.catalog.preview(sessionId, options);
+    const querying = query.catch(() => {}).finally(() => this.#querying.delete(querying));
+    this.#querying.add(querying);
+    return query;
+  }
+
   /** Open a session (or find the live one) and return its key; attach to receive its events. */
   start(options) {
     // One start at a time: the capacity check, open and publish cannot interleave.

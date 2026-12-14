@@ -90,6 +90,13 @@ export function createAgentCommands(hub, {
     async sessions(message) {
       return { sessions: await hub.sessions(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang }) };
     },
+    async preview(message) {
+      const backend = str(message.backend, 128), sessionId = str(message.sessionId, 512);
+      if (!backend || !sessionId) throw bad('backend and sessionId are required');
+      const { limit } = message;
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw bad('limit must be a positive integer');
+      return hub.preview(backend, sessionId, limit === undefined ? undefined : { limit });
+    },
     async install(message) {
       const backend = str(message.backend, 128) ?? '';
       return hub.install(backend, progress => push({ op: 'install-progress', backend, requestId: message.id, ...progress }));

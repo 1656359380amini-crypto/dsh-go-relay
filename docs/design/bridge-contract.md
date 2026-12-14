@@ -81,6 +81,12 @@ stdin 的 ACK 允许早于整帧发完；发送方逐帧等待 ACK，使 SSH 上
 
 传输错误码为 `EXEC_HOST_APP_OFFLINE`、`EXEC_HOST_SSH_CONNECT_FAILED`、`EXEC_HOST_SSH_AUTH_FAILED`、`EXEC_HOST_SSH_HOST_KEY_UNTRUSTED`、`EXEC_HOST_SSH_HOST_KEY_CHANGED`、`EXEC_HOST_SSH_CHANNEL_CLOSED`、`EXEC_HOST_SSH_HOST_REMOVED`。上游引导阶段保留自己的错误码。App 的 `execHostBridgeStatusProvider` 按 saved SSH id 提供阶段；最终选择或浏览是否成功仍以上游 RPC 结果为准。
 
+## 外部 Agent 历史预览
+
+`{op:'preview',backend,sessionId,limit?}` 返回 `{events,hasOlder}`。`backend` 和 `sessionId` 必填；`limit` 若给出须为正整数，省略时使用适配器默认值。主机直接保留适配器提供的规范事件和 `hasOlder`，不把摘要转换成事件，不根据页长猜测还有没有历史。
+
+该入口要求 `catalog.preview(sessionId, options?)` 提供不启动 Agent 进程的事件页；与只返回 `PreviewEntry[]`、可能启动 app-server 的旧预览 API 不兼容，部署必须同步匹配的适配器发布物。Hub 本身不 detect、不 open、不建立 live 会话；没有 preview 能力报 `unsupported`，未知后端报 `unknown-backend`，读取异常按原错误通道返回且不重试。关闭 Hub 时等待已进入的读取，冷加载后才取得后端的请求若遇到关闭则报 `disposed`。
+
 ## 外部 Agent 图片
 
 外部后端通道 `/dsh-go/v1/agent-backends/channel` 沿用 owner 鉴权和 `{id,ok,result|error}` 请求回执。图片通过既有 `submit` 传入；纯文字请求的格式和语义不变。
