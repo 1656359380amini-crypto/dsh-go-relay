@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Verify exact Node source patches and unchanged non-OHOS preprocessor branches."""
+"""Verify Node patches, non-OHOS branches, and the configured ICU data build graph."""
 
 import argparse
 import ast
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -49,14 +50,25 @@ def preprocess(text, flags):
     return '\n'.join(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
+def configure_command():
+    # Execute the recipe's argument expression so the test configures what the build uses.
+    filename = module.HERE / 'build-node.py'
+    tree = ast.parse(filename.read_text())
+    main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'main')
+    assignment = next(node for node in main.body if isinstance(node, ast.Assign)
+                      and any(isinstance(target, ast.Name) and target.id == 'configure' for target in node.targets))
+    namespace = {'sys': sys}
+    exec(compile(ast.Module(body=[assignment], type_ignores=[]), str(filename), 'exec'), namespace)
+    return namespace['configure']
+
+
 with tempfile.TemporaryDirectory(prefix='ohos-node-source-') as temporary:
     fixture = Path(temporary)
-    for name in pins:
-        target = fixture / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(args.source / name, target)
+    shutil.copytree(args.source, fixture, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('.git', '__pycache__'))
     module.apply_patches(fixture)
-    results = {'scope': 'Source checks only; target compile and runtime NOT_RUN', 'suffix': [], 'branches': []}
+    results = {'scope': 'Source and actual configure/GYP checks only; target compile and runtime NOT_RUN',
+               'suffix': [], 'branches': []}
     for target, host in [('linux', 'linux'), ('android', 'linux'), ('darwin', 'darwin'), ('openharmony', 'linux')]:
         before = suffix(args.source / 'configure.py', target, host)
         after = suffix(fixture / 'configure.py', target, host)
@@ -78,4 +90,26 @@ with tempfile.TemporaryDirectory(prefix='ohos-node-source-') as temporary:
             start = modified.index('static int uv__use_io_uring(')
             end = modified.index('\n}', start) + 2
             assert 'return 0;' in modified[start:end] and 'getenv' not in modified[start:end]
+    command = configure_command()
+    environment = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}
+    # gypd exposes the upstream graph after its conditions and variables are evaluated.
+    subprocess.run([*command, '-f', 'gypd', '-DOS=openharmony'], cwd=fixture,
+                   env=environment, check=True)
+    config = json.loads('\n'.join(line for line in (fixture / 'config.gypi').read_text().splitlines()
+                                  if not line.startswith('#')))['variables']
+    icu_config = ast.literal_eval((fixture / 'icu_config.gypi').read_text())['variables']
+    graph = ast.literal_eval((fixture / 'tools/icu/icu-generic.gypd').read_text())
+    data_target = next(target for target in graph['targets']
+                       if target['target_name'] == 'icudata' and target['toolset'] == 'target')
+    data_input = (fixture / 'tools/icu' / config['icu_data_in']).resolve()
+    results['icu'] = {'configure': command, 'small': config['icu_small'],
+                      'major': config['icu_ver_major'], 'crossDataExtension': icu_config['icu_asm_ext'],
+                      'dataBytes': data_input.stat().st_size, 'dataSha256': module.digest(data_input),
+                      'actions': data_target['actions'], 'sources': data_target['sources']}
     print(json.dumps(results, indent=2))
+    assert config['icu_small'] == 'false', 'OHOS needs full ICU data for Intl.Segmenter'
+    assert icu_config['icu_asm_ext'] == 'c'
+    actions = {action['action_name']: action for action in data_target['actions']}
+    assert set(actions) == {'icupkg', 'copy', 'icudata'}, actions
+    assert actions['icupkg']['inputs'] == [config['icu_data_in']]
+    assert data_target['sources'] == [f'<(SHARED_INTERMEDIATE_DIR)/icudt{config["icu_ver_major"]}_dat.c']
