@@ -100,10 +100,13 @@ class AppearanceController extends Notifier<AppearanceSettings> {
     }
   }
 
-  /// 存在读完之后:启动后马上改的值不会被晚到的读取盖掉。
-  Future<void> _save(AppearanceSettings next, Future<void> Function(SharedPreferences prefs) write) async {
+  /// 读完后再合并,保留这次选择没有修改的偏好。
+  Future<void> _save(
+    AppearanceSettings Function(AppearanceSettings) update,
+    Future<void> Function(SharedPreferences prefs) write,
+  ) async {
     await _loaded;
-    state = next.copyWith(loaded: true);
+    state = update(state).copyWith(loaded: true);
     try {
       await write(await SharedPreferences.getInstance());
     } catch (_) {
@@ -111,23 +114,27 @@ class AppearanceController extends Notifier<AppearanceSettings> {
     }
   }
 
-  Future<void> selectPreset(String id) =>
-      _save(state.copyWith(source: AccentSource.preset, presetId: id, clearThemePack: true), (p) async {
-        await p.setString(_sourceKey, AccentSource.preset.name);
-        await p.setString(_presetKey, id);
-        await p.remove(_themePackKey);
-      });
+  Future<void> selectPreset(String id) => _save(
+    (current) => current.copyWith(source: AccentSource.preset, presetId: id, clearThemePack: true),
+    (p) async {
+      await p.setString(_sourceKey, AccentSource.preset.name);
+      await p.setString(_presetKey, id);
+      await p.remove(_themePackKey);
+    },
+  );
 
   /// 选中自定义;[color] 给了就同时换颜色(色相条、推荐色)。
-  Future<void> selectCustom([int? color]) =>
-      _save(state.copyWith(source: AccentSource.custom, customColor: color, clearThemePack: true), (p) async {
-        await p.setString(_sourceKey, AccentSource.custom.name);
-        if (color != null) await p.setInt(_customKey, color);
-        await p.remove(_themePackKey);
-      });
+  Future<void> selectCustom([int? color]) => _save(
+    (current) => current.copyWith(source: AccentSource.custom, customColor: color, clearThemePack: true),
+    (p) async {
+      await p.setString(_sourceKey, AccentSource.custom.name);
+      if (color != null) await p.setInt(_customKey, color);
+      await p.remove(_themePackKey);
+    },
+  );
 
   Future<void> selectWallpaper() => _save(
-    state.copyWith(source: AccentSource.wallpaper, clearThemePack: true),
+    (current) => current.copyWith(source: AccentSource.wallpaper, clearThemePack: true),
     (p) async {
       await p.setString(_sourceKey, AccentSource.wallpaper.name);
       await p.remove(_themePackKey);
@@ -136,7 +143,7 @@ class AppearanceController extends Notifier<AppearanceSettings> {
 
   /// 启用或退出主题包(传 null 回到常规玻璃主题)。
   Future<void> selectThemePack(String? id) => _save(
-    state.copyWith(themePackId: id, clearThemePack: id == null),
+    (current) => current.copyWith(themePackId: id, clearThemePack: id == null),
     (p) async {
       if (id == null || id.isEmpty) {
         await p.remove(_themePackKey);
@@ -147,7 +154,10 @@ class AppearanceController extends Notifier<AppearanceSettings> {
   );
 
   /// 关掉跟随壁纸:回到上一次的预设。
-  Future<void> leaveWallpaper() => selectPreset(state.presetId);
+  Future<void> leaveWallpaper() async {
+    await _loaded;
+    await selectPreset(state.presetId);
+  }
 }
 
 final appearanceProvider = NotifierProvider<AppearanceController, AppearanceSettings>(AppearanceController.new);
