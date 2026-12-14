@@ -479,6 +479,19 @@ for (const [name, Hub, commands] of [['host', HostHub, hostCommands], ['bridge',
     }
   });
 
+  test(`${name}: a failed device login keeps its error tail without the recognized one-time code`, async t => {
+    const { root, auth } = fixture(t, { impl });
+    const started = await auth({ backend: 'codex', action: 'login' });
+    const waiting = await until(() => auth({ backend: 'codex', action: 'status', loginId: started.loginId }), value => value.state === 'waiting');
+    assert.equal(waiting.code, 'ABCD-1234');
+    writeFileSync(join(root, 'fail-device'), 'device authorization request failed\n');
+    const failed = await until(() => auth({ backend: 'codex', action: 'status', loginId: started.loginId }), value => value.state !== 'waiting');
+    assert.deepEqual([failed.state, failed.error, failed.code], ['failed', 'auth-command-failed', undefined]);
+    assert.equal(failed.tail.at(-1), 'device authorization request failed');
+    assert.equal(failed.tail.some(line => line.includes(waiting.code)), false);
+    assert.ok(failed.tail.some(line => line.includes('[redacted]')));
+  });
+
   test(`${name}: a nonzero device exit reports its last lines, including output after its challenge`, async t => {
     const { root, auth } = fixture(t, { impl });
     const started = await auth({ backend: 'codex', action: 'login' });
