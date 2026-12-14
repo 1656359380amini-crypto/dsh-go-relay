@@ -8,7 +8,7 @@ export function estimateLookupInputTokens(text) {
     else if (rune >= 0x3400 && rune <= 0x9fff || rune >= 0xf900 && rune <= 0xfaff ||
       rune >= 0x3040 && rune <= 0x30ff || rune >= 0xac00 && rune <= 0xd7a3 ||
       rune >= 0x20000 && rune <= 0x3ffff) tenths += 6;
-    else tenths += Buffer.byteLength(character) * 10;
+    else tenths += (rune <= 0x7ff ? 2 : rune <= 0xffff ? 3 : 4) * 10;
   }
   return Math.ceil(tenths / 10);
 }
