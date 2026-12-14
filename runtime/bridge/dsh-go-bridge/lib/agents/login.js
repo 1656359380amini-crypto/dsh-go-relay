@@ -304,6 +304,7 @@ export class AgentLogin {
         job.stop();
       } else if (found) {
         job.challenge = found;
+        if (found.code) job.secrets = [found.code];
         job.state = 'waiting';
         prompted();
       }
