@@ -19,6 +19,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:dsh_app/state/agent_known_state.dart';
+import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/agent_backend_state.dart';
 import 'package:dsh_app/state/agent_settings_state.dart';
@@ -204,14 +206,19 @@ class _FakeSocket extends Stream<dynamic> implements WebSocket {
   @override
   void add(dynamic data) {
     final message = jsonDecode(data as String) as Map<String, Object?>;
-    if (_out.isClosed) return;
-    _out.add(jsonEncode({'id': message['id'], 'ok': true, 'result': _answer(message['op']! as String, message)}));
+    // Anything else on this socket (DSH's own mux, from the drawer) goes unanswered.
+    final op = message['op'];
+    if (_out.isClosed || op is! String) return;
+    _out.add(jsonEncode({'id': message['id'], 'ok': true, 'result': _answer(op, message)}));
   }
 
   @override
   Future<dynamic> close([int? code, String? reason]) async {
     if (!_out.isClosed) unawaited(_out.close());
   }
+
+  @override
+  Duration? pingInterval;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -974,6 +981,21 @@ void main() {
         act: (tester) async => unawaited(showHostSheet(_chatContext(tester), onManage: () {})),
       );
 
+      // 11. The drawer: the engine bar over the agent's conversations
+      shot(
+        '11-drawer',
+        overrides: () => [..._overrides(), knownAgentsProvider.overrideWith(_Known.new)],
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: 330,
+              child: SessionsDrawer(onClose: () {}, onOpen: (_) {}),
+            ),
+          ),
+        ),
+      );
+
       // 10. DSH's own page in the same states
       testWidgets('10-dsh-new $mode', (tester) async {
         usePhoneView(tester);
@@ -1019,4 +1041,13 @@ void main() {
       }
     }
   });
+}
+
+class _Known extends KnownAgents {
+  @override
+  List<KnownAgent> build() => const [
+    KnownAgent(id: 'claude', label: 'Claude Agent'),
+    KnownAgent(id: 'codex', label: 'Codex', signInMissing: true),
+    KnownAgent(id: 'acp:agy', label: 'Antigravity'),
+  ];
 }

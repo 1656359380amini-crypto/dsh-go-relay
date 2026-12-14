@@ -165,7 +165,7 @@ App 给一个 live 会话发文件：`{op:'put-file', key, name, data}`，`data`
 
 - `name` 只取最后一段路径、去掉控制字符，所以写入位置只会在这个目录里；不是文件名的报 `bad-request`。同名文件在扩展名前加 `-2`、`-3`…。
 - channel 一帧最多 4 MiB，大文件分块：除最后一块外都带 `more:true`，首块的回执是 `{upload}`，后续块带上这个 `upload`；最后一块（不带 `more`）才把文件改名到位并回 `{path}`。`upload` 不存在报 `not-found`。
-- 一个文件累计超过 20 MB 报 `too-large`，已写的部分删掉。会话结束时没传完的也删掉。
+- 主机不限文件大小（App 选文件时有自己的上限）。会话结束时没传完的删掉。
 
 ## 外部 Agent 调用 DSH
 

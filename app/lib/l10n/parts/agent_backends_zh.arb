@@ -83,7 +83,29 @@
   "agentBackendDetectFailed": "检测失败，点按重试",
   "agentBackendMore": "更多 Agent",
   "agentBackendUseAnyway": "仍然使用",
-  "agentBackendBackToDsh": "回到 DSH 的对话",
+  "agentOpenTooMany": "主机上同时运行的 Agent 会话满了，先结束一个",
+  "agentOpenNotInstalled": "主机上还没装好 {name}，装好再试",
+  "@agentOpenNotInstalled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentOpenSignIn": "{name} 还没登录，登录后再试",
+  "@agentOpenSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentOpenTimeout": "主机迟迟没有回应，稍后再试",
+  "agentOpenGone": "这个会话在主机上已经不在了，开个新对话吧",
+  "agentSessionEnded": "这个会话在主机上停了，再发消息会接着它继续",
+  "agentOpeningSession": "正在打开会话",
+  "agentAsleep": "已休眠",
+  "agentWaking": "正在唤醒",
   "agentLoginTitle": "登录 {name}",
   "@agentLoginTitle": {
     "placeholders": {

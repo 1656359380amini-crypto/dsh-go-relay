@@ -44,6 +44,7 @@ import '../features/schedule_editor/schedule_pickers.dart' show SelectedMark;
 import '../providers/provider_widgets.dart';
 import '../providers/providers_page.dart' show LoginCapsule;
 import '../shell/page_frame.dart';
+import '../terminal/terminal_open.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agent_api_keys_page.dart';
@@ -958,35 +959,46 @@ class _CodePill extends StatelessWidget {
 }
 
 /// A Host-side command in a copyable mono box.
-class AgentCommandBox extends StatelessWidget {
+class AgentCommandBox extends ConsumerWidget {
   const AgentCommandBox({super.key, required this.command});
 
   final String command;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
-      shape: AppShape.card,
-      child: InkWell(
-        customBorder: AppShape.card,
-        onTap: () {
-          Feel.tick();
-          unawaited(Clipboard.setData(ClipboardData(text: command)));
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.l10n.commonCopied)));
-        },
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-          child: Row(
-            children: [
-              Expanded(child: SelectableText(command, style: AppType.monoSmall())),
-              const SizedBox(width: 8),
-              Icon(AppIcons.copy, size: 18, color: DshColors.of(context).textTertiary),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+          shape: AppShape.card,
+          child: InkWell(
+            customBorder: AppShape.card,
+            onTap: () {
+              Feel.tick();
+              unawaited(Clipboard.setData(ClipboardData(text: command)));
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.l10n.commonCopied)));
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              child: Row(
+                children: [
+                  Expanded(child: SelectableText(command, style: AppType.monoSmall())),
+                  const SizedBox(width: 8),
+                  Icon(AppIcons.copy, size: 18, color: DshColors.of(context).textTertiary),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
+        // Typed into the terminal for them; Enter is theirs to press.
+        FormSmallButton(
+          label: context.l10n.terminalRunThere,
+          onPressed: () => unawaited(openTerminal(context, ref, command: command)),
+        ),
+      ],
     );
   }
 }

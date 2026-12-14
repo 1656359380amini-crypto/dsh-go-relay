@@ -114,3 +114,43 @@ class AgentMark extends StatelessWidget {
     );
   }
 }
+
+/// An agent's mark without its tile, [size] high, for a capsule or a line of
+/// text; its initials where it has none. [color] tints a one-colour mark and
+/// the initials (on a filled capsule).
+class AgentGlyph extends StatelessWidget {
+  const AgentGlyph({super.key, required this.id, required this.label, this.size = 16, this.color});
+
+  final String id;
+  final String label;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = color ?? theme.colorScheme.onSurface;
+    final mark = agentMarkOf(id, label: label);
+    if (mark == null) {
+      return Text(
+        AgentMark.lettersFor(label),
+        textScaler: TextScaler.noScaling,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontSize: size * 0.72,
+          height: 1,
+          color: ink,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+    }
+    return Image.asset(
+      mark.asset,
+      width: size,
+      height: size,
+      filterQuality: FilterQuality.medium,
+      color: mark.mono ? ink : null,
+      colorBlendMode: mark.mono ? BlendMode.srcIn : null,
+      excludeFromSemantics: true,
+    );
+  }
+}

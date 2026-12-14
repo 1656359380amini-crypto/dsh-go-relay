@@ -1165,7 +1165,29 @@
   "agentBackendDetectFailed": "检测失败，点按重试",
   "agentBackendMore": "更多 Agent",
   "agentBackendUseAnyway": "仍然使用",
-  "agentBackendBackToDsh": "回到 DSH 的对话",
+  "agentOpenTooMany": "主机上同时运行的 Agent 会话满了，先结束一个",
+  "agentOpenNotInstalled": "主机上还没装好 {name}，装好再试",
+  "@agentOpenNotInstalled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentOpenSignIn": "{name} 还没登录，登录后再试",
+  "@agentOpenSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentOpenTimeout": "主机迟迟没有回应，稍后再试",
+  "agentOpenGone": "这个会话在主机上已经不在了，开个新对话吧",
+  "agentSessionEnded": "这个会话在主机上停了，再发消息会接着它继续",
+  "agentOpeningSession": "正在打开会话",
+  "agentAsleep": "已休眠",
+  "agentWaking": "正在唤醒",
   "agentLoginTitle": "登录 {name}",
   "@agentLoginTitle": {
     "placeholders": {
@@ -1688,6 +1710,35 @@
   "agentControlModeAgyAuto": "大多数操作直接做，不可逆的仍会问你",
   "agentSettingsDefaultsUnknownModels": "模型和思考深度",
   "agentsAfterInstall": "装好以后，在这里登录、配置 API Key，并设置新对话用的模型和权限。",
+  "agentsPick": "选择 Agent",
+  "agentLiveTitle": "正在运行",
+  "agentLiveWaiting": "等你确认",
+  "agentLiveIdle": "空闲",
+  "agentLiveEnd": "结束",
+  "agentLiveEndAll": "全部结束",
+  "agentLiveEndSession": "结束会话",
+  "agentLiveEndTitle": "结束这个会话？",
+  "agentLiveEndAllTitle": "{count, plural, other{结束这 {count} 个会话？}}",
+  "@agentLiveEndAllTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentLiveEndBody": "它还在工作，结束后这一轮不会做完。对话记录会留着，之后发消息可以接着聊。",
+  "agentLiveEndFailed": "没能结束：{detail}",
+  "@agentLiveEndFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentLiveNote": "Agent 只在对话用到时启动，空闲一阵后自动结束。结束后记录还在，发消息会接着它继续。",
+  "terminalOpenFailed": "现在打不开终端",
+  "terminalRunThere": "在终端运行",
+  "terminalCommandHint": "在这个对话的文件夹里打开终端",
   "agentSlashGroupApp": "App",
   "agentSlashModelHint": "换模型和思考深度",
   "agentSlashDetailsLabel": "详情",

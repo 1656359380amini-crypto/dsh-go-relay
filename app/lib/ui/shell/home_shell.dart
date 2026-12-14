@@ -21,6 +21,7 @@ import '../../state/quick_panel_state.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../bots/bot_alerts.dart';
+import '../common/fluid_bits.dart' show FluidFadeIn;
 import '../chat/agent_chat_screen.dart';
 import '../chat/chat_screen.dart';
 import '../chat/composer_toast.dart' show composerToastGap;
@@ -305,7 +306,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     // An external agent engine (Claude Code, Codex…) has its own chat, and the
     // panels show its conversation, new or not, instead of the DSH one behind it;
     // opening a DSH conversation from the drawer goes back to DSH.
-    final external = ref.watch(activeAgentBackendProvider) != null;
+    final engine = ref.watch(activeAgentBackendProvider);
+    final external = engine != null;
     final layout = _layout = AdaptiveLayout.resolve(
       window: MediaQuery.sizeOf(context),
       padding: MediaQuery.paddingOf(context),
@@ -330,9 +332,16 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
         unawaited(ref.read(agentBackendChoiceProvider.notifier).select(null));
       }
     });
+    // Another engine is another page: an agent's eases in rather than
+    // swapping under the finger that picked it.
     final chat =
         widget.chatBuilder?.call(_onMenu) ??
-        (external ? AgentChatScreen(onOpenDrawer: _onMenu) : ChatScreen(onOpenDrawer: _onMenu, backdrop: false));
+        KeyedSubtree(
+          key: ValueKey(engine ?? ''),
+          child: external
+              ? FluidFadeIn(child: AgentChatScreen(onOpenDrawer: _onMenu))
+              : ChatScreen(onOpenDrawer: _onMenu, backdrop: false),
+        );
     // The floating pet outside the app hears every pet state.
     ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
     final openSignals = Listenable.merge([_drawerOpen, _quickPanelOpen]);
