@@ -363,7 +363,7 @@ void main() {
     });
 
     testWidgets('an empty inventory does not disable later content searches on the same client', (tester) async {
-      var listed = <SessionSummary>[];
+      final listed = <SessionSummary>[];
       final carrier = FakePluginCarrier()..handlers['session/search'] = (_) => throw searchDisabled;
       final client = DshClient.withCarrier(carrier);
       addTearDown(client.close);
@@ -393,7 +393,7 @@ void main() {
       expect(backend.knownUnsupported, isFalse);
       expect(carrier.argsOf('session/search'), hasLength(1));
 
-      listed = [
+      listed.add(
         SessionSummary(
           sessionId: 'later-session',
           updatedAt: DateTime(2026, 10, 24),
@@ -407,7 +407,7 @@ void main() {
             ],
           }),
         ),
-      ];
+      );
       c.invalidate(sessionsProvider);
       await tester.pump();
       expect(c.read(sessionsProvider).hasValue, isTrue);
