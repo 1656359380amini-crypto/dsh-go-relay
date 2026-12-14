@@ -7,8 +7,6 @@ import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSyn
 import { basename, extname, join } from 'node:path';
 import { AgentError } from './errors.js';
 
-const MAX_BYTES = 20 * 1024 * 1024;
-
 /** The App's name is a file name, never a path: its last segment, without control characters. */
 function fileName(name) {
   const leaf = name.split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g, '').trim();
@@ -19,7 +17,7 @@ function fileName(name) {
 export class FileUploads {
   #root;
   #dir;
-  #unfinished = new Map(); // upload id -> { id, name, file, size }
+  #unfinished = new Map(); // upload id -> { id, name, file }
 
   constructor(cwd) {
     this.#root = join(cwd, '.dsh-go');
@@ -32,19 +30,13 @@ export class FileUploads {
     if (upload !== undefined && !part) throw new AgentError('not-found', 'this upload is not in progress');
     if (!part) {
       const id = randomUUID();
-      part = { id, name: fileName(name), file: join(this.#dir, `.${id}.part`), size: 0 };
+      part = { id, name: fileName(name), file: join(this.#dir, `.${id}.part`) };
       mkdirSync(this.#dir, { recursive: true });
       const ignore = join(this.#root, '.gitignore');
       if (!existsSync(ignore)) writeFileSync(ignore, '*\n');
       this.#unfinished.set(id, part);
     }
-    const bytes = Buffer.from(data, 'base64');
-    part.size += bytes.length;
-    if (part.size > MAX_BYTES) {
-      this.#drop(part);
-      throw new AgentError('too-large', 'a file can be 20 MB at most');
-    }
-    appendFileSync(part.file, bytes, { mode: 0o600 });
+    appendFileSync(part.file, Buffer.from(data, 'base64'), { mode: 0o600 });
     if (more) return { upload: part.id };
     this.#unfinished.delete(part.id);
     const path = this.#free(part.name);
@@ -61,12 +53,8 @@ export class FileUploads {
     }
   }
 
-  #drop(part) {
-    this.#unfinished.delete(part.id);
-    rmSync(part.file, { force: true });
-  }
-
   dispose() {
-    for (const part of [...this.#unfinished.values()]) this.#drop(part);
+    for (const part of this.#unfinished.values()) rmSync(part.file, { force: true });
+    this.#unfinished.clear();
   }
 }

@@ -23,7 +23,21 @@ import '../../theme/app_icons.dart';
 import '../slash_palette.dart' show slashIcon;
 
 /// What one of the App's rows does when picked.
-enum AgentSlashAction { newChat, login, model, mode, usage, compact, init, details, subagents, history, settings, mcp }
+enum AgentSlashAction {
+  newChat,
+  login,
+  model,
+  mode,
+  usage,
+  compact,
+  init,
+  details,
+  subagents,
+  history,
+  settings,
+  mcp,
+  terminal,
+}
 
 /// The action of a row the App runs ([SlashCommandKind.app]).
 AgentSlashAction? agentSlashAction(String name) => switch (name) {
@@ -39,6 +53,7 @@ AgentSlashAction? agentSlashAction(String name) => switch (name) {
   'resume' => AgentSlashAction.history,
   'settings' => AgentSlashAction.settings,
   'mcp' => AgentSlashAction.mcp,
+  'terminal' => AgentSlashAction.terminal,
   _ => null,
 };
 
@@ -62,6 +77,7 @@ List<SlashCommand> agentSlashCommands(L10n l10n, AgentChatView view, {required S
     'status',
     'resume',
     'login',
+    'terminal',
     'settings',
   ];
   final group = l10n.agentSlashGroupApp;
@@ -122,6 +138,7 @@ IconData agentSlashIcon(SlashCommand command) => _faceOf(appL10n, command.name)?
   'status' => (label: l10n.agentSlashDetailsLabel, hint: l10n.agentSlashDetailsHint, icon: AppIcons.sessionDetails),
   'resume' => (label: l10n.agentBackendHistory, hint: l10n.agentSlashHistoryHint, icon: AppIcons.history),
   'settings' => (label: l10n.agentSettingsTitle, hint: l10n.agentSettingsEntryHint, icon: AppIcons.settings),
+  'terminal' => (label: l10n.botsTerminal, hint: l10n.terminalCommandHint, icon: AppIcons.terminal),
   'cost' => (label: l10n.agentCmdCost, hint: l10n.agentCmdCostHint, icon: AppIcons.balance),
   'usage' => (label: l10n.agentCmdUsage, hint: l10n.agentCmdUsageHint, icon: AppIcons.chart),
   'agents' => (label: l10n.agentCmdAgents, hint: l10n.agentCmdAgentsHint, icon: AppIcons.subagents),

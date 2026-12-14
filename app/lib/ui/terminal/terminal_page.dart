@@ -36,12 +36,17 @@ import 'terminal_screen.dart';
 /// Leaving the page only disconnects: the terminal keeps running in the engine
 /// and reattaches on return. Only closing a tab ends its process.
 class TerminalPage extends ConsumerStatefulWidget {
-  const TerminalPage({super.key, required this.sessionId});
+  const TerminalPage({super.key, required this.sessionId, this.input});
 
   final String sessionId;
 
-  static Route<void> route(String sessionId) =>
-      MaterialPageRoute<void>(builder: (_) => TerminalPage(sessionId: sessionId));
+  /// Typed once into a terminal of its own as the page opens (a `cd`, a
+  /// command to run): never into one that may be in the middle of something.
+  final String? input;
+
+  static Route<void> route(String sessionId, {String? input}) => MaterialPageRoute<void>(
+    builder: (_) => TerminalPage(sessionId: sessionId, input: input),
+  );
 
   /// Side and bottom inset of the card; the top bar's buttons sit on the same
   /// 12 line.
@@ -66,6 +71,34 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: () => ref.read(_provider.notifier).reconnectAll());
+    if (widget.input case final input?) {
+      // Its own terminal: the one the page made because there was none, or a
+      // new one beside those already running.
+      String? own;
+      var typed = false;
+      ref.listenManual(_provider, fireImmediately: true, (_, next) {
+        if (typed || next.loading) return;
+        if (own == null) {
+          final had = next.tabs.any((t) => t.phase == TerminalPhase.live || t.phase == TerminalPhase.disconnected);
+          if (had) {
+            own = '';
+            // Not from inside the notification: the new tab is selected as
+            // soon as it is asked for.
+            scheduleMicrotask(() {
+              if (!mounted) return;
+              unawaited(ref.read(_provider.notifier).newTerminal());
+              own = ref.read(_provider).selectedId;
+            });
+            return;
+          }
+          own = next.selectedId;
+        }
+        final tab = next.selected;
+        if (tab == null || tab.id != own || tab.phase != TerminalPhase.live || !tab.writable) return;
+        typed = true;
+        ref.read(_provider.notifier).send(tab.id, input);
+      });
+    }
   }
 
   @override

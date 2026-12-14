@@ -83,7 +83,29 @@
   "agentBackendDetectFailed": "Couldn't check; tap to retry",
   "agentBackendMore": "More agents",
   "agentBackendUseAnyway": "Use anyway",
-  "agentBackendBackToDsh": "Back to DSH chats",
+  "agentOpenTooMany": "The host is running as many agent sessions as it can; end one first",
+  "agentOpenNotInstalled": "{name} isn't installed on the host yet; install it and try again",
+  "@agentOpenNotInstalled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentOpenSignIn": "{name} isn't signed in; sign in and try again",
+  "@agentOpenSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentOpenTimeout": "The host hasn't answered; try again in a moment",
+  "agentOpenGone": "The host no longer has this session; start a new chat",
+  "agentSessionEnded": "This session has stopped on the host; your next message picks it up again",
+  "agentOpeningSession": "Opening the session",
+  "agentAsleep": "Asleep",
+  "agentWaking": "Waking",
   "agentLoginTitle": "Sign in to {name}",
   "@agentLoginTitle": {
     "placeholders": {

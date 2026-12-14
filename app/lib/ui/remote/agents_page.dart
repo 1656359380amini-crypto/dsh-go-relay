@@ -6,6 +6,7 @@
 // ```
 //   Agent
 //   本机 · 2 个可用
+//     正在运行                     (agent_live_card.dart, when any session is alive)
 //   ╭ [🐋] DSH  [使用中]                                 › ╮
 //   │      DSH Go 自带                                     │
 //   │ [✳]  Claude Agent                                ● › │
@@ -39,6 +40,7 @@ import '../providers/providers_page.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import 'agent_custom_page.dart';
+import 'agent_live_card.dart';
 import 'agent_settings_page.dart';
 import 'agent_sign_in_page.dart' show AgentRowSpinner, agentSignInSummary;
 
@@ -128,6 +130,10 @@ class AgentsPage extends ConsumerWidget {
         overflow: TextOverflow.ellipsis,
       ),
       children: [
+        AgentLiveCard(
+          live: snapshot.value?.live ?? const [],
+          labelOf: (id) => backends.where((b) => b.id == id).firstOrNull?.label ?? id,
+        ),
         ListPageCard(
           children: [
             ListPageRow(
