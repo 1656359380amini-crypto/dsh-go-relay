@@ -591,6 +591,13 @@ class AgentChannel {
   Future<AgentBackendAuthView> cancelBackendLogin(String backend, String loginId) async =>
       AgentBackendAuthView.fromJson(await request('auth', {'backend': backend, 'action': 'cancel', 'loginId': loginId}));
 
+  /// Hands a login waiting for `input: 'code'` what the user brought back from the browser
+  /// (agy: the code or the whole callback URL); answers once the CLI has taken or refused it.
+  Future<AgentBackendAuthView> submitBackendLoginCode(String backend, String loginId, String code) async =>
+      AgentBackendAuthView.fromJson(
+        await request('auth', {'backend': backend, 'action': 'submit', 'loginId': loginId, 'code': code}),
+      );
+
   Future<AgentApiKeys> apiKeys(String backend) async =>
       AgentApiKeys.fromJson(await request('api-keys', {'backend': backend}));
 

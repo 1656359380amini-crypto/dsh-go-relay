@@ -46,7 +46,7 @@ void main() {
     expect((status.backend, status.method, status.command, status.canLogin, status.auth), ('codex', 'device-code', 'codex login --device-auth', true, 'missing'));
     socket.result = {...base, 'loginId': 'job', 'state': 'waiting', 'url': 'https://auth.openai.com/codex/device', 'code': 'AB-CD'};
     final waiting = await channel.loginBackend('codex');
-    expect((waiting.loginId, waiting.state, waiting.url, waiting.code), ('job', 'waiting', 'https://auth.openai.com/codex/device', 'AB-CD'));
+    expect((waiting.loginId, waiting.state, waiting.url, waiting.code, waiting.input), ('job', 'waiting', 'https://auth.openai.com/codex/device', 'AB-CD', null));
     socket.result = {...base, 'loginId': 'job', 'state': 'failed', 'error': 'auth-command-failed'};
     final failed = await channel.backendAuthStatus('codex', loginId: 'job');
     expect((failed.state, failed.error, failed.url, failed.code), ('failed', 'auth-command-failed', null, null));
@@ -58,6 +58,28 @@ void main() {
     socket.result = {'backend': 'acp:agy', 'method': 'paste-code', 'command': 'agy acp --login', 'login': false, 'requiresTerminal': true, 'auth': 'unknown'};
     final terminal = await channel.backendAuthStatus('acp:agy');
     expect((terminal.canLogin, terminal.requiresTerminal, terminal.auth), (false, true, 'unknown'));
+  });
+
+  test('agy waits for the code the user brings back, which goes up with its login id', () async {
+    final (socket, channel) = fixture();
+    const base = {'backend': 'acp:agy', 'method': 'paste-code', 'command': 'agy acp --login', 'login': true};
+    const url = 'https://accounts.google.com/o/oauth2/auth?state=s';
+    socket.result = {...base, 'loginId': 'job', 'state': 'waiting', 'url': url, 'input': 'code'};
+    final waiting = await channel.loginBackend('acp:agy');
+    expect((waiting.canLogin, waiting.requiresTerminal, waiting.state, waiting.url, waiting.input, waiting.code),
+      (true, false, 'waiting', url, 'code', null));
+    socket.result = {...base, 'loginId': 'job', 'state': 'failed', 'error': 'auth-command-failed',
+      'tail': ['Error: invalid authorization code [redacted]']};
+    final failed = await channel.submitBackendLoginCode('acp:agy', 'job', '4/0Awrong');
+    expect((failed.state, failed.input), ('failed', null));
+    expect(failed.tail, ['Error: invalid authorization code [redacted]']);
+    socket.result = {...base, 'loginId': 'job2', 'state': 'completed'};
+    expect((await channel.submitBackendLoginCode('acp:agy', 'job2', '4/0Aright')).state, 'completed');
+    expect(socket.sent.map((r) => {...r}..remove('id')), [
+      {'op': 'auth', 'backend': 'acp:agy', 'action': 'login'},
+      {'op': 'auth', 'backend': 'acp:agy', 'action': 'submit', 'loginId': 'job', 'code': '4/0Awrong'},
+      {'op': 'auth', 'backend': 'acp:agy', 'action': 'submit', 'loginId': 'job2', 'code': '4/0Aright'},
+    ]);
   });
 
   test('switching accounts forces a new login; a failed one carries the Host\'s cleaned output', () async {
