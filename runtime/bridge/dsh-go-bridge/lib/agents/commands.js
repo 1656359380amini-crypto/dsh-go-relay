@@ -55,6 +55,7 @@ export async function agentSnapshot(hub, key) {
 export function createAgentCommands(hub, {
   attach = key => agentSnapshot(hub, key),
   push = () => {},
+  catalog = async (backend, { cwd, locale }) => ({ sessions: await hub.sessions(backend, { cwd, locale }) }),
 } = {}) {
   return {
     async 'custom-agents'() {
@@ -85,10 +86,16 @@ export function createAgentCommands(hub, {
       return hub.removeApiKey(str(message.backend, 128) ?? '', str(message.keyId, 128) ?? '');
     },
     async list(message) {
-      return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true }), live: hub.liveSessions() };
+      return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true, only: message.only }), live: hub.liveSessions() };
+    },
+    settings(message) {
+      const { idleMinutes, maxLive } = message;
+      if (idleMinutes !== undefined && ![0, 5, 10, 30, 60].includes(idleMinutes)) throw bad('idleMinutes must be 0, 5, 10, 30 or 60');
+      if (maxLive !== undefined && (!Number.isInteger(maxLive) || maxLive < 1 || maxLive > 8)) throw bad('maxLive must be an integer from 1 to 8');
+      return hub.settings({ idleMinutes, maxLive });
     },
     async sessions(message) {
-      return { sessions: await hub.sessions(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang }) };
+      return catalog(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang, cached: message.cached === true });
     },
     async preview(message) {
       const backend = str(message.backend, 128), sessionId = str(message.sessionId, 512);
@@ -123,6 +130,11 @@ export function createAgentCommands(hub, {
     async close(message) {
       await hub.close(str(message.key, 1024) ?? '');
       return {};
+    },
+    async 'close-all'(message) {
+      const backend = message.backend === undefined ? undefined : str(message.backend, 128);
+      if (message.backend !== undefined && !backend) throw bad('backend must be a nonempty backend id');
+      return hub.closeAll(backend);
     },
     async capabilities(message) {
       return hub.capabilities(str(message.key, 1024) ?? '');

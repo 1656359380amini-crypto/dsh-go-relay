@@ -55,6 +55,26 @@
 
 `canReachAgentBackends` 只表示本地载体会路由，不表示远端已放行。外部 `ds-harness-remote` Host 要把这三个端点加入 allowlist（watch 归为流），旧 Host 的拒绝原样上抛。
 
+## 外部 Agent 资源设置
+
+owner 通过 WS 命令或 Remote `agentBackends/call` 发送 `{op:'settings'}`，返回 `{idleMinutes, maxLive, phone}`。写入时可带 `idleMinutes`（0、5、10、30、60）和 / 或 `maxLive`（1–8 的整数）；省略的字段保留，非法值返回 `bad-request`，不会部分写入另一字段。设置操作不检测后端，也不起 agent。
+
+两个数值保存在该 host 数据目录的 `session-settings.json`，串行合并部分更新并在文件替换成功后生效；保存失败返回错误且保留旧策略。`phone` 由当前宿主启动标记计算，不写入配置。没有保存值时，手机默认 10 分钟 / 2 个会话，电脑默认 30 分钟 / 4 个会话。
+
+新开会话在容量检查前加载保存的设置；调低 `maxLive` 不直接终止已有忙会话，后续打开仍按现有容量与空闲淘汰规则处理。非零空闲阈值用于既有每 60 秒一次的回收扫描；有观察者、运行中或等待动作的会话不因此被回收。
+
+`idleMinutes:0` 表示会话一空闲且无人观察就关闭：保存该设置、新会话发布、后端事件或输入结算、最后一个观察者离开时立即应用，不等待扫描。尚未有观察者接入的会话也算无人观察；因此初始即空闲的会话会在第一次 attach 前关闭，该次 `open` 返回 `not-live`。异步能力读取期间，以及 unary open 与 Remote watch 之间，也不保留额外宽限；已关闭时沿用 `not-live`，不会自动重新打开或重发输入。关闭开始后立即从 live 列表移除，后端和暂存资源清理完成前仍占用容量。
+
+## 外部 Agent 会话目录缓存
+
+WS channel 的 `{op:'sessions',backend,cwd?,cached:true}` 按后端与 cwd 读取主机内存中最近一次成功的目录。命中时立即回 `{sessions}`，当前目录能力可读时同时在后台刷新；刷新成功后，向该请求所在的通道推送 `{op:'sessions',backend,cwd,sessions}`，推送一定在该请求的旧值回包之后。未给 cwd 或空字符串都表示所有项目，推送的 cwd 为 `null`；其他 cwd 保留请求原值，不做路径归一化。各后端、各 cwd 的缓存互不混用。
+
+未命中时等待一次现读，只返回该结果；同一范围正在进行的缓存请求共用这次读取。命中后的并发刷新也共用正在进行的读取。刷新失败保留已有成功值，不发送成功推送；较早开始的查询晚于较新的成功查询结束时，不覆盖较新成功值。缓存只在当前 hub 生命周期内保留；删除自定义后端、变更 API Key、登录成功或安装结束会使该后端目录失效，失效前尚未完成的查询不能重新填回旧目录。后台查询也纳入 hub 的关闭等待；通道关闭只解除它对刷新结果的观察，不取消其他观察者共用的查询。
+
+ACP 重新检测期间可能暂时没有 catalog。此时 cached 请求仍回同一范围的最近成功值，但不启动刷新、不等待全局检测，也不因能力恢复自动重试；之后的新请求可以重新刷新。若该范围从未有成功值，仍沿用无 catalog 时返回空数组的既有行为，不将该空数组写成一次成功缓存；这个结果不能证明真实历史为空。
+
+省略 `cached` 仍每次现读。HTTP GET `/agent-backends/sessions` 与 Remote `agentBackends/call` 的 `sessions` 目前也保持现读；Remote watch 仍只接受已有 live key，不提供目录缓存推送。当前 Dart 客户端继续使用现有现读入口，WS 缓存字段不表示客户端已经接入刷新通知。
+
 ## App 执行主机通道
 
 本机 profile 启用上游 `@deepseek-ai/dsh-client-ui-exec-host` 套件，并将桥配置 `appExecHosts` 设为 `true`，才会把 App 保存的 SSH 电脑登记进上游 `execHosts`。桥默认不开启此通道；远程 DSH 仍沿用上游 SSH config provider。App 使用 `localConnectionProvider` 的 HTTP carrier，目标必须是 loopback；不会随当前选中的远程 DSH 连接发送手机主机列表。Android 与 OHOS 由 `app/lib/app.dart` 自动订阅 `app/lib/state/exec_host_bridge_state.dart` 的通道，iOS 不自动启用。通道随前台生命周期工作：进入 hidden/paused/detached 时关闭 WS 并收尾 App 持有的 SSH 作业，回前台重新握手、同步主机清单，不重放旧命令。OHOS 既有远程连接后台服务不为该通道保活；关闭 SSH 通道不证明远端进程已经退出。
@@ -108,11 +128,23 @@ stdin 的 ACK 允许早于整帧发完；发送方逐帧等待 ACK，使 SSH 上
 
 `open` / `attach` / `capabilities` 返回的 `images` 是桥上的有效限制：单图和一次输入的图片总字节各取后端限额与 **2 MiB** 的较小者，其他限额仍来自后端。2 MiB 是桥的单帧 base64 传输预算，不是后端原始限额。完整 JSON 请求仍受既有 **4 MiB UTF-8** 帧限制，文字、JSON 转义和元数据也计入；客户端必须在发送前控制帧大小。超限不分块、不重发。
 
-主机将已接纳的图片暂存在私有临时目录，并交给后端真实 `ImageRef`。断开通道只 detach，不清除仍可能被后端读取的文件。明确 `accepted:false` 时立即清理该次图片；已接纳或结果不明的文件保留到会话关闭或后端结束。图片仅在该主机进程的 live session 生命周期内有效，不承诺跨主机重启保存。主机被强制结束时，本实现不能运行清理；遗留临时目录是否以及何时回收取决于环境，不提供自动回收保证。
+主机将已接纳的图片暂存在私有临时目录，并交给后端真实 `ImageRef`。断开通道只 detach，不清除仍可能被后端读取的文件。后端同时返回 `accepted:false`、`dropped:true` 时立即清理该次图片；已接纳或结果不明的文件保留到会话关闭或后端结束。图片仅在该主机进程的 live session 生命周期内有效，不承诺跨主机重启保存。主机被强制结束时，本实现不能运行清理；遗留临时目录是否以及何时回收取决于环境，不提供自动回收保证。
+
+负回执未带 `dropped:true` 时，主机不能确认输入从未执行，按 `submission-unknown` 错误返回，并把 `input.delivery` 和可查询回执记成 `unknown`，与调用抛错的处理一致。同一 live 实例内重投相同 `clientMessageId` 和内容会得到已有结果，不会再次调用后端；关闭后重建实例不延续这份去重记录。主机不按错误文案猜测是否执行，也不自动重发。
 
 事件里的图片（输入的回显、助手消息、工具结果）一律是 `{id,width,height,mediaType?,name?}` 描述，不含路径或图片数据；字节用 `GET/HEAD /dsh-go/v1/agent-backends/image?key=&id=` 读取（会话已结束或 ID 不在该会话最近记录的 200 张图里为 404 `not-live` / `not-found`，超过 25 MiB 为 413 `too-large`）。后端回显输入时没带图片（ACP）的，桥用该次 `clientMessageId` 对应的已暂存图片补上描述；接纳回执本身不会生成用户消息。
 
 图片输入格式错误为 `bad-image`，类型或能力不支持为 `unsupported`，数量或尺寸超限为 `image-limit`，字节超限为 `image-too-large`。这些拒绝都在占用 `clientMessageId` 和调用后端之前发生；暂存失败或会话在暂存期间关闭则以 `accepted:false` 回执结束，同样不调用后端。
+
+## 外部 Agent 后端检测
+
+`list` 可带 `only:[backendId,...]`，仍返回全部后端行，但只有点名的后端会触发检测；不带 `only` 保持既有全后端检测行为。`only:[]` 不触发任何检测。点名后端仍沿用 30 秒、同 cwd/语言的检测缓存，`refresh:true` 只强制刷新点名项。未点名项保留最近一次检测结果，即使该结果已超出 TTL 或来自之前的 cwd/语言，也不会为了这次 list 启动它的命令。
+
+从未检测过且本次未点名的行带 `unknown:true`，省略 `installed` 和 `install`；这表示未检测，不能当成未安装。已检测行沿用原结果字段，不带 `unknown`。未知行不占检测缓存，因此以后点名它或省略 `only` 仍会执行首次检测。`auth:'unknown'` 只表示认证状态未知，与此字段不同。
+
+已安装 ACP 的行带 `resumable:true`，表示其 catalog 可以接受会话列表请求；这不保证 agent 支持 `session/list`，不支持时返回空列表。首次列会话时才探测此能力；普通 detect 只查命令及可选版本，不启动 ACP 会话。并发检测暂时清理 catalog 不改变未点名行上次已安装的结果。
+
+HTTP `GET/HEAD /dsh-go/v1/agent-backends` 使用单个 `only` 查询值编码 JSON 数组，例如 `only=["codex"]`、`only=[]`（实际 URL 应编码查询值），与 channel/Remote 的数组语义相同。`only` 必须是非空后端 ID 字符串组成的数组（数组本身可空），ID 沿用 128 字符上限；类型不符或 HTTP JSON 解析失败报 `bad-request`（HTTP 400），不启动任何检测。省略该参数与空数组不同。
 
 ## 外部 Agent 安装
 
@@ -172,6 +204,18 @@ App 给一个 live 会话发文件：`{op:'put-file', key, name, data}`，`data`
 DSH 桥在 sessionController 可用时将回环端点的 `{url,token}` 以私有文件、临时写入后 rename 的方式发布到 `$DSH_HOME/dsh-go/ask.json`（默认 `~/.dsh/dsh-go/ask.json`）。agent-host 只在开新 agent 进程时读取；不可用则不借出工具。桥自己的 hub 不读此文件，开会话时直接借出同一端点。请求使用 Bearer 与 `{prompt,sessionId?,key,cwd}`；key 是公开 hub key 在当前 host 生命周期内的稳定 MCP 标识；首次打开成功后绑定，关闭再恢复时复用，端点不再根据 agent 生命周期返回410。
 
 `ask_dsh` 单次默认等 150 秒，到点正常返回 `{sessionId,reason:'still-running',text:''}`，MCP 不标 `isError`，提示用该 `session_id` 和空 prompt 再次等待，DSH 继续执行。DSH 桥按该稳定 key 保留未完成问题的 `{sessionId,cursor,requestId}`；空 prompt 命中同一会话时沿原 cursor 续等，并用本次 wait 的游标作为 `throughSeq` 检查 `turn/end`，收到 `idle` / `failed` 后清记录，因此两次调用间已完成的回答仍可读取。真正的 MCP 取消或 HTTP 断开沿现有流程撤回该 requestId 的排队项，找不到则取消会话；自己的等待上限不进入此取消流程。
+
+## 外部 Agent 会话状态与批量关闭
+
+`GET /dsh-go/v1/agent-backends` 与 `list` 的每个 live 项新增：
+
+- `lastActive`：毫秒时间戳，沿用主机记录的最近事件、输入、attach 或 detach 活动时间。
+- `clients`：当前挂着的观察者数量；断线或 detach 后减少。
+- `startedAt`：本次 live 实例在后端 open 返回后建立时的毫秒时间戳。同一 live 重连保持不变，关闭再恢复会得到新的时间；它不是历史会话的创建时间。
+
+`{op:'close-all', backend?}` 关闭调用开始时匹配的全部 live 会话，包括正在运行或仍有观察者的会话，等待它们原有的关闭流程完成后回 `{closed:n}`。省略 backend 表示全部后端；指定 backend 只匹配该后端，无匹配项回0。非字符串、空字符串或超过128字符的 backend 回 `bad-request`，不会退化为关闭全部。并发后续打开的会话不属于本次集合。
+
+已有观察者沿用 `{op:'closed', key, reason:'closed'}` 通知，已有 `close {key}` 行为不变。该命令经现有 WS 与 Remote call 共用的命令入口执行，确认界面由调用方提供。
 
 ## 外部 Agent 会话费用
 

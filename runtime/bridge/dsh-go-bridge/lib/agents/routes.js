@@ -1,7 +1,7 @@
 // /dsh-go/v1/agent-backends: external agent backends on this host (docs/architecture.md,
 // docs/design/bridge-contract.md).
 //
-//   GET  /dsh-go/v1/agent-backends        backends with detection (?lang=en|zh, ?refresh=1)
+//   GET  /dsh-go/v1/agent-backends        backends with detection (?lang=en|zh, ?refresh=1, ?only=[...])
 //   GET  /dsh-go/v1/agent-backends/sessions  a backend's saved sessions (?backend=, ?cwd=)
 //   GET  /dsh-go/v1/agent-backends/image     the bytes of an image an event described (?key=, ?id=)
 //   WS   /dsh-go/v1/agent-backends/channel   open/attach sessions, their events, input and decisions
@@ -22,7 +22,7 @@ export const AGENTS_CHANNEL_PATH = `${AGENTS_ROOT}/channel`;
 const SESSIONS_PATH = `${AGENTS_ROOT}/sessions`;
 const IMAGE_PATH = `${AGENTS_ROOT}/image`;
 const MAX_MESSAGE = 4 * 1024 * 1024;
-const STATUS = new Map([['unknown-backend', 404], ['not-live', 404], ['not-found', 404], ['too-large', 413]]);
+const STATUS = new Map([['bad-request', 400], ['unknown-backend', 404], ['not-live', 404], ['not-found', 404], ['too-large', 413]]);
 
 const SNAPSHOT = Symbol('snapshot');
 
@@ -39,7 +39,12 @@ export function createAgentRoutes({ send, getHub }) {
     const locale = url.searchParams.get('lang') === 'en' ? 'en' : 'zh';
     try {
       if (path === AGENTS_ROOT) {
-        const backends = await getHub().list({ locale, refresh: url.searchParams.get('refresh') === '1' });
+        let only;
+        if (url.searchParams.has('only')) {
+          try { only = JSON.parse(url.searchParams.get('only')); }
+          catch { throw new AgentError('bad-request', 'only must be a JSON array of backend ids'); }
+        }
+        const backends = await getHub().list({ locale, refresh: url.searchParams.get('refresh') === '1', only });
         send(res, 200, { v: 1, backends, live: getHub().liveSessions() });
       } else if (path === SESSIONS_PATH) {
         const backend = url.searchParams.get('backend') ?? '';
@@ -91,6 +96,7 @@ export function createAgentRoutes({ send, getHub }) {
 /** One client's channel: its attachments end with the socket, the sessions do not. */
 export function serve(connection, hub) {
   const attached = new Map();
+  const catalogStop = new AbortController();
   // Per key, the newest attach still waiting for capabilities: a later
   // attach, detach or close supersedes it.
   const attaching = new Map();
@@ -132,8 +138,23 @@ export function serve(connection, hub) {
     }
   };
 
+  const catalog = async (backend, { cwd, locale, cached }) => {
+    if (!cached) return { sessions: await hub.sessions(backend, { cwd, locale }) };
+    let held = [];
+    const sessions = await hub.sessions(backend, { cwd, locale, cached: true, signal: catalogStop.signal,
+      onRefresh: sessions => {
+        const frame = { op: 'sessions', backend, cwd: cwd || null, sessions };
+        if (held === null) push(frame); else held.push(frame);
+      },
+    });
+    return { sessions, [SNAPSHOT]: {
+      current: () => !closed,
+      release() { for (const frame of held) push(frame); held = null; },
+    } };
+  };
+
   const ops = {
-    ...createAgentCommands(hub, { attach, push }),
+    ...createAgentCommands(hub, { attach, push, catalog }),
     detach(message) {
       const key = str(message.key, 1024) ?? '';
       attaching.delete(key);
@@ -176,6 +197,7 @@ export function serve(connection, hub) {
   });
   connection.once('close', () => {
     closed = true;
+    catalogStop.abort();
     for (const attachment of attached.values()) attachment.detach();
     attached.clear();
   });
