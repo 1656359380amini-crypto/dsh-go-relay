@@ -177,13 +177,14 @@ export class AgentHub {
         label: backend.descriptor.label,
         kind: kindOf(backend.id),
         ...(backend.id.startsWith('acp:custom-') ? { custom: true } : {}),
-        ...detection,
+        ...(detection ?? { unknown: true }),
         // Claude's login needs a browser callback on the host, which the App cannot give.
         ...(backend.id === 'claude' ? { loginInSession: false } : {}),
         ...(install ? { install: { kind: install.kind, version: install.version } } : {}),
         // What new sessions run on instead of the account sign-in.
         ...(apiKey ? { apiKey } : {}),
-        resumable: backend.catalog !== undefined,
+        // ACP detection may clear its catalog while another list uses the previous result.
+        resumable: kindOf(backend.id) === 'acp' ? detection?.installed === true : backend.catalog !== undefined,
       };
     }));
     return rows;
