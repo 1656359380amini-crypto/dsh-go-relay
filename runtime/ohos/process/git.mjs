@@ -476,8 +476,15 @@ export async function executeGit(input, context) {
       let depth, ref = 'HEAD', oneline = false;
       for (let i = 0; i < args.length; ++i) {
         if (args[i] === '--oneline') oneline = true;
-        else if (args[i] === '-n' || args[i] === '--max-count') depth = Number(args[++i]);
-        else if (/^-\d+$/.test(args[i])) depth = Number(args[i].slice(1));
+        else if (args[i] === '-n' || args[i] === '--max-count') {
+          const count = args[++i];
+          depth = Number(count);
+          if (depth < 0) {
+            // Negative named counts use Git's signed 32-bit range and mean no limit.
+            if (depth < -2147483648 || /^[ \t\n\r\f\v]*-\d+/.exec(count)?.[0] !== count) fault('Invalid log count');
+            depth = undefined;
+          }
+        } else if (/^-\d+$/.test(args[i])) depth = Number(args[i].slice(1));
         else if (args[i].startsWith('-')) unsupported(`git log 参数 ${args[i]} 未实现`);
         else if (ref === 'HEAD') ref = args[i]; else unsupported('git log 只支持一个起始 ref');
       }
