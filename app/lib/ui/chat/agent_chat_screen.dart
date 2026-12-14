@@ -4,6 +4,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
@@ -311,6 +312,11 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     final controller = _controller;
     // As short as DSH's own: the pill has room for a few words beside the
     // title, and the agent's name is what tells this chat apart.
+    final started = view.started || view.items.isNotEmpty;
+    final size = MediaQuery.sizeOf(context);
+    final narrow = size.width < WindowClass.mediumMin;
+    // DSH's rule for the model at the composer's foot: a phone held upright.
+    final composerOpens = narrow && size.height >= WindowClass.compactHeight;
     final status = !view.connected
         ? HeaderStatus(StatusTone.warn, l10n.chatReconnecting)
         : view.opening
@@ -390,7 +396,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
               title: view.title?.isNotEmpty == true ? view.title! : l10n.commonNewChat,
               status: status,
               onOpenDrawer: widget.onOpenDrawer,
-              onNewChat: view.started || view.items.isNotEmpty
+              onNewChat: started
                   ? () {
                       Feel.tick();
                       unawaited(controller.newChat());
@@ -399,7 +405,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
               // The title opens the conversation's details, as DSH's does
               // (on a wide window it folds and unfolds the panel beside us).
               onTitleTap: () => openAgentDetail(context, toggle: true),
-              trailing: AgentModelChip(view: view),
+              // As DSH: on a phone a started conversation's title needs the
+              // room, and the model moves to the composer's foot.
+              trailing: narrow && started ? null : AgentModelChip(view: view),
               dshSession: false,
             ),
             palette: PopScope<Object?>(
@@ -494,6 +502,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
                 onSendOptions: view.acceptsWhileRunning ? _sendOptions : null,
                 onStop: () => unawaited(controller.stop()),
                 keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                footer: composerOpens ? AgentComposerModelPill(view: view) : null,
                 accessory: fraction == null
                     ? null
                     : ContextRing(fraction: fraction, onTap: () => unawaited(showAgentUsageSheet(context))),

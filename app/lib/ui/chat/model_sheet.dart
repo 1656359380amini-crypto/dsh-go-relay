@@ -79,8 +79,6 @@ class ComposerModelPill extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final catalog = ref.watch(currentModelCatalogProvider);
     final effective = selection ?? catalog?.defaultSelection;
     final effort = effective?.reasoningEffort;
@@ -91,19 +89,40 @@ class ComposerModelPill extends ConsumerWidget {
       showModelSheet(context, current: effective, onSelected: onSelected);
     }
 
-    return Semantics(
-      button: true,
-      label: [
+    return ComposerFootPill(
+      label: label,
+      semanticsLabel: [
         l10n.viewModelLabel(name),
         if (effort != null) l10n.viewModelEffortLabel(effortLabel(effort)),
       ].join(l10n.viewListSeparator),
-      excludeSemantics: true,
       onTap: open,
+    );
+  }
+}
+
+/// The model's words at the composer's foot on a phone, as wide as they are;
+/// DSH's model and an external agent's look the same here.
+class ComposerFootPill extends StatelessWidget {
+  const ComposerFootPill({super.key, required this.label, required this.semanticsLabel, required this.onTap});
+
+  final String label;
+  final String semanticsLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      button: true,
+      label: semanticsLabel,
+      excludeSemantics: true,
+      onTap: onTap,
       child: Pressable(
         behavior: HitTestBehavior.translucent,
         child: InkResponse(
           key: const ValueKey('composer-model'),
-          onTap: open,
+          onTap: onTap,
           highlightShape: BoxShape.rectangle,
           borderRadius: AppShape.radiusLg,
           child: Container(

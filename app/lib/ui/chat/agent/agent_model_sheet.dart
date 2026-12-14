@@ -33,7 +33,8 @@ import '../../common/smooth_size.dart';
 import '../../remote/agent_settings_page.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
-import '../model_sheet.dart' show ModelCardGrid, effortLabel;
+import '../composer.dart' show Composer;
+import '../model_sheet.dart' show ComposerFootPill, ModelCardGrid, effortLabel;
 
 /// A model id the backend gave no label for, without its vendor path and
 /// release date: `anthropic/claude-sonnet-4-5-20250929` → `claude-sonnet-4-5`.
@@ -265,6 +266,39 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The agent's model at the composer's foot on a phone, where DSH puts its
+/// own once a conversation has started and the header has no room for it.
+class AgentComposerModelPill extends StatelessWidget {
+  const AgentComposerModelPill({super.key, required this.view});
+
+  final AgentChatView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final caps = view.capabilities;
+    final model = view.model;
+    if (model == null && caps.models.isEmpty && caps.efforts.isEmpty) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    final name =
+        caps.models.where((o) => o.id == model).firstOrNull?.label ?? agentShortModel(model) ?? l10n.viewModelSelect;
+    final effort = switch (view.effort) {
+      final id? => effortLabel(id, caps.efforts.where((o) => o.id == id).firstOrNull?.label),
+      null => null,
+    };
+    return ComposerFootPill(
+      label: effort == null ? name : '$name $effort',
+      semanticsLabel: [
+        l10n.viewModelLabel(name),
+        if (effort != null) l10n.viewModelEffortLabel(effort),
+      ].join(l10n.viewListSeparator),
+      onTap: () {
+        Composer.prepareFooterAction(context);
+        unawaited(showAgentModelSheet(context));
+      },
     );
   }
 }
