@@ -21,6 +21,50 @@ async function setup(t, backends) {
 }
 const closed = child => new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
 
+for (const scenario of [
+  { name: 'explicit dictionary', env: { OHOS_TEST_SPAWN_ENV: 'explicit-before', OHOS_TEST_SPAWN_LABEL: 'child-label' },
+    mutate: 'explicit', value: 'explicit-before', label: 'child-label' },
+  { name: 'inherited parent', env: undefined, mutate: 'parent', value: 'parent-before', label: 'parent-label' },
+  { name: 'deletion and override', env: { OHOS_TEST_SPAWN_ENV: undefined, OHOS_TEST_SPAWN_LABEL: 'child-label' },
+    value: null, label: 'child-label' },
+]) {
+  test(`spawn environment snapshot: ${scenario.name}`, { timeout: 10000 }, async t => {
+    const f = await setup(t);
+    const keys = ['OHOS_TEST_SPAWN_ENV', 'OHOS_TEST_SPAWN_LABEL'];
+    const previous = keys.map(key => process.env[key]);
+    t.after(() => keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    }));
+    process.env.OHOS_TEST_SPAWN_ENV = 'parent-before';
+    process.env.OHOS_TEST_SPAWN_LABEL = 'parent-label';
+    const env = scenario.env === undefined ? undefined : { ...scenario.env };
+    const child = f.cp.spawn('node', ['-e', `process.stdout.write(JSON.stringify({
+      value: process.env.OHOS_TEST_SPAWN_ENV ?? null,
+      label: process.env.OHOS_TEST_SPAWN_LABEL ?? null,
+      tmp: process.env.TMPDIR,
+    }));`], { cwd: f.work, env });
+    if (scenario.mutate === 'explicit') env.OHOS_TEST_SPAWN_ENV = 'explicit-after';
+    if (scenario.mutate === 'parent') process.env.OHOS_TEST_SPAWN_ENV = 'parent-after';
+    const errors = [], stdout = [], stderr = [];
+    child.on('error', error => errors.push({ name: error.name, code: error.code, message: error.message }));
+    child.stdout.on('data', chunk => stdout.push(Buffer.from(chunk)));
+    child.stderr.on('data', chunk => stderr.push(Buffer.from(chunk)));
+    const done = closed(child);
+    child.stdin.end();
+    const outcome = await done;
+    const observed = { outcome, errors, stdout: Buffer.concat(stdout).toString(),
+      stderr: Buffer.concat(stderr).toString(), live: f.router.live.size, prepared: f.router.prepared.size };
+    t.diagnostic(JSON.stringify(observed));
+    assert.deepEqual(outcome, { code: 0, signal: null });
+    assert.deepEqual(errors, []);
+    assert.equal(observed.stderr, '');
+    assert.equal(observed.live, 0);
+    assert.equal(observed.prepared, 0);
+    assert.deepEqual(JSON.parse(observed.stdout), { value: scenario.value, label: scenario.label, tmp: f.router.temporaryRoot });
+  });
+}
+
 test('plugin facade uses actual Node Worker with full duplex stdio and ordered lifecycle', { timeout: 10000 }, async t => {
   const f = await setup(t), child = f.cp.spawn('node', ['-e', 'process.stdin.on("data",b=>process.stdout.write(b));'], { cwd: f.work });
   const order = []; for (const name of ['spawn', 'exit', 'close']) child.on(name, () => order.push(name));
