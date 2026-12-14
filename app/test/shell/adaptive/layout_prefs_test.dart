@@ -98,6 +98,7 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await _loaded(container);
+    expect(container.read(layoutPrefsProvider).loaded, isTrue);
     final controller = container.read(layoutPrefsProvider.notifier);
 
     final sidebar = controller.setSidebarOpen(false);
