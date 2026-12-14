@@ -393,17 +393,19 @@ export async function executeGit(input, context) {
       const { flags, paths } = splitPaths(args); const refs = flags.filter(arg => !arg.startsWith('-'));
       if (refs.length !== 1 || flags.some(arg => arg.startsWith('-') && !['-z', '-l', '-r'].includes(arg))) unsupported('git ls-tree 参数未实现');
       const recursive = flags.includes('-r') || paths.length > 0;
-      const entries = await treeEntries(git, options, refs[0], recursive); let text = '';
+      const selected = paths.map(path => filePath(ctx, options, path));
+      const prefix = relative(options.dir, ctx.cwd).split(sep).join('/');
+      const entries = await treeEntries(git, options, refs[0], recursive, selected.length ? '' : prefix); let text = '';
       const nul = flags.includes('-z'), highBytes = nul ? true : await quoteHighBytes(options);
-      let rows = entries.values();
       // Git compares directory names with a trailing slash.
-      if (!recursive) rows = [...rows].sort((a, b) => sort(
+      const rows = [...entries.values()].sort((a, b) => sort(
         a.path + (a.type === 'tree' ? '/' : ''),
         b.path + (b.type === 'tree' ? '/' : '')));
       for (const entry of rows) {
-        if (paths.length && !paths.includes(entry.path)) continue;
+        if (selected.length && !selected.includes(entry.path)) continue;
         const bytes = entry.type === 'blob' ? await objectBytes(git, options, entry) : undefined;
-        const display = nul ? entry.path : quoteGitPath(entry.path, highBytes);
+        const path = relative(ctx.cwd, join(options.dir, entry.path)).split(sep).join('/');
+        const display = nul ? path : quoteGitPath(path, highBytes);
         text += `${entry.mode.toString(8).padStart(6, '0')} ${entry.type} ${entry.oid}${flags.includes('-l') ? ` ${String(bytes?.length ?? '-').padStart(7, ' ')}` : ''}\t${display}${nul ? '\0' : '\n'}`;
       }
       return output(text);
