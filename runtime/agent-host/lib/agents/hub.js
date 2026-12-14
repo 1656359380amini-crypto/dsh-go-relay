@@ -78,12 +78,16 @@ export class AgentHub {
   #detected = new Map();
   #detecting = new Set();
   #querying = new Set();
+  #catalogs = new Map();
   #live = new Map();
   #opening = Promise.resolve();
   #closing = new Set();
   #installing = new Map();
   #stopInstall = new AbortController();
-  #login = new AgentLogin({ onComplete: id => this.#detected.delete(id), bundledClaude: () => bundledClaude(this.#dataRoot) });
+  #login = new AgentLogin({ onComplete: id => {
+    this.#detected.delete(id);
+    this.#catalogs.delete(id);
+  }, bundledClaude: () => bundledClaude(this.#dataRoot) });
   #reaper;
   #load;
   #mcpServers;
@@ -221,6 +225,7 @@ export class AgentHub {
     await this.#custom.remove(id);
     backends.delete(id);
     this.#detected.delete(id);
+    this.#catalogs.delete(id);
   }
 
   /** The supported backend's host-managed keys (api-keys.js). */
@@ -245,6 +250,7 @@ export class AgentHub {
     const result = change((await this.#backends()).module, this.#dataDir(backendId));
     // Detection read the route this change replaced.
     this.#detected.delete(backendId);
+    this.#catalogs.delete(backendId);
     return result;
   }
 
@@ -260,6 +266,7 @@ export class AgentHub {
       this.#installing.set(backendId, job);
       job.promise = this.#installBackend(backend, module, job).finally(() => {
         this.#detected.delete(backendId);
+        this.#catalogs.delete(backendId);
         this.#installing.delete(backendId);
       });
     }
@@ -286,23 +293,65 @@ export class AgentHub {
   }
 
   /** The backend's own session catalog (resume picker), when it has one. */
-  async sessions(backendId, { cwd, locale } = {}) {
+  async sessions(backendId, { cwd, locale, cached = false, onRefresh, signal } = {}) {
     const backend = (await this.#backends()).backends.get(backendId);
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
-    if (backend.catalog === undefined) return [];
-    const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true });
-    const querying = query.catch(() => {}).finally(() => this.#querying.delete(querying));
-    this.#querying.add(querying);
-    const rows = await query;
-    return rows.map(row => ({
-      id: row.id,
-      title: row.title?.text ?? '',
-      cwd: row.cwd,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      model: row.model,
-    }));
+    const scope = cwd || null;
+    let scopes = this.#catalogs.get(backendId);
+    // Detection can temporarily clear the catalog without invalidating its successful rows.
+    if (backend.catalog === undefined) return cached ? (scopes?.get(scope)?.rows ?? []) : [];
+    if (!scopes) this.#catalogs.set(backendId, scopes = new Map());
+    let entry = scopes.get(scope);
+    if (!entry) scopes.set(scope, entry = { sequence: 0, committed: 0 });
+    const current = () => !this.#disposed && this.#catalogs.get(backendId) === scopes;
+    const query = async () => {
+      const sequence = ++entry.sequence;
+      const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true });
+      const querying = query.catch(() => {}).finally(() => this.#querying.delete(querying));
+      this.#querying.add(querying);
+      const rows = (await query).map(row => ({
+        id: row.id,
+        title: row.title?.text ?? '',
+        cwd: row.cwd,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        model: row.model,
+      }));
+      if (current() && sequence > entry.committed) {
+        entry.rows = rows;
+        entry.committed = sequence;
+      }
+      return rows;
+    };
+    if (!cached) return query();
+    const rows = entry.rows;
+    let refresh = entry.refresh;
+    if (!refresh) {
+      refresh = { listeners: new Map() };
+      entry.refresh = refresh;
+      refresh.promise = query().then(result => {
+        // A reentrant request starts a new refresh after this one has finished.
+        if (entry.refresh === refresh) entry.refresh = undefined;
+        if (current()) for (const receive of refresh.listeners.values()) receive(entry.rows);
+        return result;
+      }).finally(() => {
+        if (entry.refresh === refresh) entry.refresh = undefined;
+        for (const stop of refresh.listeners.keys()) stop();
+      });
+      // A hit has already returned; its background failure must remain observed.
+      refresh.promise.catch(() => {});
+    }
+    if (rows === undefined) return refresh.promise;
+    if (onRefresh && !signal?.aborted) {
+      const stop = () => {
+        refresh.listeners.delete(stop);
+        signal?.removeEventListener('abort', stop);
+      };
+      refresh.listeners.set(stop, onRefresh);
+      signal?.addEventListener('abort', stop, { once: true });
+    }
+    return rows;
   }
 
   /** Open a session (or find the live one) and return its key; attach to receive its events. */
@@ -669,6 +718,7 @@ export class AgentHub {
 
   async dispose() {
     this.#disposed = true;
+    this.#catalogs.clear();
     clearInterval(this.#reaper);
     this.#stopInstall.abort();
     await Promise.all([this.#opening, this.#settings.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
