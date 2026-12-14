@@ -361,5 +361,6 @@ IconData slashIconFor(String name) => switch (name) {
   'goal' => AppIcons.goal,
   'feedback' => AppIcons.feedback,
   'features' => AppIcons.allFeatures,
+  'terminal' => AppIcons.terminal,
   _ => AppIcons.plugin,
 };

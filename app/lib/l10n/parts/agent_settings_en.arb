@@ -145,5 +145,6 @@
   "agentLiveEndFailed": "Couldn't end it: {detail}",
   "agentLiveNote": "An agent starts only when a chat needs it and ends itself after idling a while. Its conversation stays; a later message picks it up again.",
   "terminalOpenFailed": "The terminal can't be opened right now",
-  "terminalRunThere": "Run in the terminal"
+  "terminalRunThere": "Run in the terminal",
+  "terminalCommandHint": "Open the terminal in this chat's folder"
 }

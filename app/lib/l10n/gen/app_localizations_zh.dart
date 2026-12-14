@@ -2797,6 +2797,9 @@ class L10nZh extends L10n {
   String get terminalRunThere => '在终端运行';
 
   @override
+  String get terminalCommandHint => '在这个对话的文件夹里打开终端';
+
+  @override
   String get agentSlashGroupApp => 'App';
 
   @override

@@ -2902,6 +2902,9 @@ class L10nEn extends L10n {
   String get terminalRunThere => 'Run in the terminal';
 
   @override
+  String get terminalCommandHint => 'Open the terminal in this chat\'s folder';
+
+  @override
   String get agentSlashGroupApp => 'App';
 
   @override

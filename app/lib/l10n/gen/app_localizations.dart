@@ -5180,6 +5180,12 @@ abstract class L10n {
   /// **'在终端运行'**
   String get terminalRunThere;
 
+  /// No description provided for @terminalCommandHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在这个对话的文件夹里打开终端'**
+  String get terminalCommandHint;
+
   /// No description provided for @agentSlashGroupApp.
   ///
   /// In zh, this message translates to:

@@ -38,6 +38,7 @@ import '../remote/agent_inventory_pages.dart';
 import '../remote/agent_settings_page.dart';
 import '../remote/agent_sign_in_page.dart';
 import '../session/agent_conversation_panel.dart' show AgentConversationPanel, openAgentDetail;
+import '../terminal/terminal_open.dart';
 import '../theme/theme.dart';
 import '../share/share_entry.dart' show AgentShareScope;
 import 'agent/agent_commands.dart';
@@ -578,6 +579,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
         push(AgentSettingsPage.route(backend));
       case AgentSlashAction.mcp:
         push(AgentInventoryPage.route(backend, AgentInventoryPart.mcp));
+      case AgentSlashAction.terminal:
+        final view = ref.read(agentChatProvider);
+        unawaited(openTerminal(context, ref, cwd: view.transcript.cwd ?? view.session?.cwd));
       case AgentSlashAction.newChat || null:
         unawaited(_controller.newChat());
     }

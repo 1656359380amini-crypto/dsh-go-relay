@@ -848,6 +848,7 @@
   "agentLiveNote": "An agent starts only when a chat needs it and ends itself after idling a while. Its conversation stays; a later message picks it up again.",
   "terminalOpenFailed": "The terminal can't be opened right now",
   "terminalRunThere": "Run in the terminal",
+  "terminalCommandHint": "Open the terminal in this chat's folder",
   "agentSlashGroupApp": "App",
   "agentSlashModelHint": "Change the model and thinking depth",
   "agentSlashDetailsLabel": "Details",

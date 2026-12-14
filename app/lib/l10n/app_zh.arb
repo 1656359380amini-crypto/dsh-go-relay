@@ -1738,6 +1738,7 @@
   "agentLiveNote": "Agent 只在对话用到时启动，空闲一阵后自动结束。结束后记录还在，发消息会接着它继续。",
   "terminalOpenFailed": "现在打不开终端",
   "terminalRunThere": "在终端运行",
+  "terminalCommandHint": "在这个对话的文件夹里打开终端",
   "agentSlashGroupApp": "App",
   "agentSlashModelHint": "换模型和思考深度",
   "agentSlashDetailsLabel": "详情",
