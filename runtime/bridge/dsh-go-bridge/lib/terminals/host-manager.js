@@ -1,11 +1,243 @@
-// Host terminal manager entry. The behavior tests precede its implementation.
-export function createHostTerminalManager() {
+import {BrowserTerminal, TerminalRetention, resolveShell, discoverShells} from '../vendor/terminal-helper/terminal-helper.mjs';
+
+const unavailable = () => Object.assign(new Error('Host terminal is closed or unavailable'), {
+  code: 'terminal/unavailable', isDSHRemoteError: true, details: {},
+});
+const initialFailure = (message, cause) => new Error(`Terminal initial input ${message}`, {cause});
+
+// Cancellation ends one caller's wait, not the Host-owned accepted operation.
+function waiting(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const abort = () => { signal.removeEventListener('abort', abort); reject(signal.reason); };
+    signal.addEventListener('abort', abort, {once: true});
+    promise.then(value => {
+      signal.removeEventListener('abort', abort); resolve(value);
+    }, error => {
+      signal.removeEventListener('abort', abort); reject(error);
+    });
+  });
+}
+
+// The consumer resumes this generator only after BrowserTerminal has decoded
+// and applied the yielded chunk to its screen. A partial UTF-8 chunk alone is
+// not first output. Starting a write must never await it in this output pump.
+async function* appliedOutput(output, applied, ended) {
+  const decoder = new TextDecoder('utf-8', {ignoreBOM: true});
+  try {
+    for await (const chunk of output) {
+      const text = decoder.decode(chunk, {stream: true});
+      yield chunk;
+      if (text.length > 0) applied();
+    }
+  } finally { ended(); }
+}
+
+/** One Host lifetime; services must belong to the same execution world.
+ * config is the existing TerminalController's effective configuration. Physical
+ * capacity remains with its shared spawnTerminal admission gate, not this map.
+ */
+export function createHostTerminalManager({subprocess, fs, workingDirectory, config}) {
+  const records = new Map(), closedIds = new Set(), lifetime = new AbortController();
+  let disposal;
+
+  const requireLive = () => { if (lifetime.signal.aborted) throw unavailable(); };
+  const requireOpen = id => { requireLive(); if (closedIds.has(id)) throw unavailable(); };
+  function terminalRecord(id) {
+    requireOpen(id);
+    const record = records.get(id);
+    if (!record?.terminal) throw unavailable();
+    return record;
+  }
+  function stop(record) {
+    closedIds.add(record.id);
+    record.lifetime.abort(unavailable());
+    record.prefill.reject(initialFailure('was interrupted by terminal closure'));
+  }
+  function remove(record) { if (records.get(record.id) === record) records.delete(record.id); }
+  function failBeforeInput(record, message) {
+    if (!record.attempted) record.prefill.reject(initialFailure(message));
+  }
+  function prefill(record) {
+    if (!record.initialInput || !record.applied || !record.terminal || record.attempted) return;
+    if (record.lifetime.signal.aborted || record.exited) {
+      failBeforeInput(record, 'cannot be delivered to an ended terminal');
+      return;
+    }
+    // Commit the attempt before calling the provider: a rejected or interrupted
+    // write may have delivered bytes, so no create/reattach can replay it.
+    record.attempted = true;
+    record.retention.invalidate();
+    try {
+      Promise.resolve(record.handle.write(record.initialInput)).then(
+        () => record.prefill.resolve(),
+        error => record.prefill.reject(initialFailure('write failed; it will not be replayed', error)),
+      );
+    } catch (error) { record.prefill.reject(initialFailure('write failed; it will not be replayed', error)); }
+  }
+  function retention(record, terminate) {
+    return new TerminalRetention(config, () => record.handle.inspectActivity(), async () => {
+      stop(record);
+      await terminate();
+      remove(record);
+    }, error => { record.cleanupError = error; });
+  }
+
+  async function allocate(record, request) {
+    const signal = record.lifetime.signal;
+    let info;
+    try {
+      const target = await fs.resolve(request.cwd ?? workingDirectory.defaultDirectory, {
+        cwd: workingDirectory.defaultDirectory, signal,
+      });
+      const stat = await fs.stat(target, signal);
+      if (stat?.type !== 'directory') throw new Error('Host terminal cwd must be an existing directory');
+      const cwd = fs.processPath(target);
+      const shell = request.shellPath === undefined
+        ? await resolveShell(subprocess, config.shell, signal)
+        : (await discoverShells(subprocess, config.shell, config.shellCandidates, signal))
+          .find(candidate => candidate.path === request.shellPath);
+      if (!shell) throw new Error('Selected shell is not available in this execution environment');
+      signal.throwIfAborted();
+      info = {
+        id: record.id, shell, title: shell.name, cwd, cols: request.cols, rows: request.rows,
+        state: 'running', exitCode: null, origin: 'user', control: 'user',
+      };
+      record.handle = await subprocess.spawnTerminal({
+        argv: [shell.path, ...shell.args], cwd, cols: info.cols, rows: info.rows,
+        terminalType: 'xterm-256color', shellActivity: true,
+        graceMs: config.disposeGraceMs, signal,
+      });
+      signal.throwIfAborted();
+      const handle = record.handle;
+      // A public handle view changes only output observation; all operations
+      // still execute on the original provider-owned handle and its gate hook.
+      const observed = {
+        pid: handle.pid, done: handle.done,
+        output: appliedOutput(handle.output, () => {
+          record.applied = true; prefill(record);
+        }, () => failBeforeInput(record, 'cannot be delivered because output ended before the first applied text')),
+        write: data => { record.retention.invalidate(); return handle.write(data); },
+        resize: (cols, rows) => handle.resize(cols, rows),
+        terminate: () => handle.terminate(), inspectActivity: () => handle.inspectActivity(),
+        inspectForeground: () => handle.inspectForeground(), signalForeground: value => handle.signalForeground(value),
+      };
+      handle.done.then(() => {
+        record.exited = true;
+        failBeforeInput(record, 'cannot be delivered because the process exited');
+      }, () => {
+        record.exited = true;
+        failBeforeInput(record, 'cannot be delivered because the process failed');
+      });
+      record.terminal = new BrowserTerminal(observed, info, config.scrollback, config.maxBufferedBytes);
+      // One retention owner covers both prefill and browser input. It uses the
+      // same helper policy while allowing prefill to invalidate idle readings
+      // without entering BrowserTerminal's output/input serialization queue.
+      record.retention = retention(record, () => record.terminal.close());
+      prefill(record);
+    } catch (error) {
+      record.prefill.reject(error);
+      if (record.handle && !record.terminal) {
+        record.info = {...info, state: 'failed', error: error instanceof Error ? error.message : String(error)};
+        record.retention = retention(record, () => record.handle.terminate());
+        try { await record.retention.close(); }
+        catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Host terminal allocation cleanup failed'); }
+      }
+      throw error;
+    }
+  }
+
+  function inputAfterPrefill(record, input, signal) {
+    const source = input[Symbol.asyncIterator](), stopped = new AbortController();
+    const cancelled = AbortSignal.any([signal, stopped.signal, record.lifetime.signal]);
+    // A failed attempt stays failed for create retries. An explicit later
+    // attachment can still take manual control without replaying that input.
+    const ready = record.prefill.promise.catch(() => {});
+    return {
+      [Symbol.asyncIterator]() { return this; },
+      async next() {
+        const next = await source.next();
+        if (next.done) return next;
+        await waiting(ready, cancelled);
+        cancelled.throwIfAborted();
+        return next;
+      },
+      async return() {
+        stopped.abort(unavailable());
+        return await source.return?.() ?? {done: true};
+      },
+    };
+  }
+
   return {
-    async create() { throw new Error('Host terminal creation is not implemented'); },
-    list() { return []; },
-    attach() { throw new Error('Host terminal attachment is not implemented'); },
-    retain() { throw new Error('Host terminal retention is not implemented'); },
-    async close() {},
-    async dispose() {},
+    async create(request, signal) {
+      requireLive(); signal?.throwIfAborted();
+      if (typeof request?.id !== 'string' || !/^[\w-]{1,128}$/u.test(request.id)) throw new Error('Invalid terminal identity');
+      requireOpen(request.id);
+      let record = records.get(request.id);
+      if (!record) {
+        if (!Number.isSafeInteger(request.cols) || request.cols < 2 || request.cols > config.maxCols
+          || !Number.isSafeInteger(request.rows) || request.rows < 1 || request.rows > config.maxRows) {
+          throw new Error('Terminal dimensions exceed the configured limits');
+        }
+        if (request.cwd !== undefined && typeof request.cwd !== 'string') throw new Error('Terminal cwd must be a path');
+        if (request.initialInput !== undefined && (typeof request.initialInput !== 'string' || /[\r\n]/u.test(request.initialInput))) {
+          throw new Error('Terminal initialInput must be a single line');
+        }
+        if (Buffer.byteLength(request.initialInput ?? '', 'utf8') > config.maxInputBytes) {
+          throw new Error('Terminal initialInput exceeds the configured limit');
+        }
+        record = {
+          id: request.id, lifetime: new AbortController(), prefill: Promise.withResolvers(),
+          initialInput: request.initialInput, attempted: false, applied: false, exited: false,
+        };
+        record.prefill.promise.catch(() => {});
+        if (!record.initialInput) record.prefill.resolve();
+        records.set(record.id, record);
+        record.allocation = allocate(record, {...request});
+        record.creation = record.allocation.then(async () => {
+          await record.prefill.promise;
+          requireOpen(record.id);
+          return record.terminal.info;
+        });
+        record.creation.catch(() => {});
+      }
+      await waiting(record.creation, signal);
+      requireOpen(record.id);
+      return record.terminal.info;
+    },
+    list() {
+      return [...records.values()].flatMap(record => record.terminal ? [record.terminal.info] : record.info ? [record.info] : []);
+    },
+    attach(id, input, signal, inputWindow) {
+      const record = terminalRecord(id);
+      return record.terminal.attach(inputAfterPrefill(record, input, signal), config, signal, inputWindow);
+    },
+    retain(id, signal) { return terminalRecord(id).retention.retain(signal); },
+    async close(id) {
+      closedIds.add(id);
+      const record = records.get(id);
+      if (!record) return;
+      stop(record);
+      await record.allocation.catch(() => {});
+      if (record.retention) await record.retention.close();
+      else remove(record);
+    },
+    dispose() {
+      if (disposal) return disposal;
+      lifetime.abort(unavailable());
+      for (const record of records.values()) stop(record);
+      disposal = (async () => {
+        await Promise.allSettled([...records.values()].map(record => record.allocation));
+        const outcomes = await Promise.allSettled([...records.values()].map(async record => {
+          if (record.retention) await record.retention.dispose();
+          else remove(record);
+        }));
+        const failures = outcomes.filter(outcome => outcome.status === 'rejected').map(outcome => outcome.reason);
+        if (failures.length) throw new AggregateError(failures, 'Host terminal cleanup failed');
+      })().catch(error => { disposal = undefined; throw error; });
+      return disposal;
+    },
   };
 }
