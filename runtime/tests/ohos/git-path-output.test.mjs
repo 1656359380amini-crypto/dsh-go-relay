@@ -781,3 +781,166 @@ for (const sample of lsTreeCwdCases) {
     assert.equal(result.stdout, sample.stdout);
   });
 }
+
+const lsTreeDirectoryCases = [
+  {
+    "name": "explicit-current-contents",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      "."
+    ],
+    "stdout": "040000 tree e3b0e96bd6ef09ed6d6a2574f07fbb8904199dd6\tdeep\u0000100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tlocal.txt\u0000"
+  },
+  {
+    "name": "recursive-current-contents",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "-r",
+      "-z",
+      "HEAD",
+      "--",
+      "."
+    ],
+    "stdout": "100644 blob 9a07dce52fe09ba0b92ec208189aec36bd24df49\tdeep/leaf.txt\u0000100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tlocal.txt\u0000"
+  },
+  {
+    "name": "trailing-slash-contents",
+    "cwd": ".",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      "sub/"
+    ],
+    "stdout": "040000 tree e3b0e96bd6ef09ed6d6a2574f07fbb8904199dd6\tsub/deep\u0000100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tsub/local.txt\u0000"
+  },
+  {
+    "name": "trailing-dot-contents",
+    "cwd": ".",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      "sub/."
+    ],
+    "stdout": "040000 tree e3b0e96bd6ef09ed6d6a2574f07fbb8904199dd6\tsub/deep\u0000100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tsub/local.txt\u0000"
+  },
+  {
+    "name": "parent-component-contents",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      "deep/.."
+    ],
+    "stdout": "040000 tree e3b0e96bd6ef09ed6d6a2574f07fbb8904199dd6\tdeep\u0000100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tlocal.txt\u0000"
+  },
+  {
+    "name": "sibling-contents",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      "../sibling/"
+    ],
+    "stdout": "100644 blob c9f6d41df857df0854a70e7be67703076cdc7de1\t../sibling/peer.txt\u0000"
+  },
+  {
+    "name": "literal-directory-object",
+    "cwd": ".",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      "sub"
+    ],
+    "stdout": "040000 tree d0952fa7d808a751b207464d74b41e3edf8ee454\tsub\u0000"
+  },
+  {
+    "name": "current-and-sibling",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      ".",
+      "../sibling"
+    ],
+    "stdout": "040000 tree facec973cfd906b382db7719fd9ed09f3f28039f\t../sibling\u0000040000 tree e3b0e96bd6ef09ed6d6a2574f07fbb8904199dd6\tdeep\u0000100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tlocal.txt\u0000"
+  },
+  {
+    "name": "root-contents",
+    "cwd": ".",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      "."
+    ],
+    "stdout": "100644 blob d8649da39ddf7910d29982e2f19cd9c0ff5ffe96\troot.txt\u0000040000 tree facec973cfd906b382db7719fd9ed09f3f28039f\tsibling\u0000040000 tree d0952fa7d808a751b207464d74b41e3edf8ee454\tsub\u0000"
+  },
+  {
+    "name": "exact-current-object",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "-z",
+      "HEAD",
+      "--",
+      "../sub"
+    ],
+    "stdout": "040000 tree d0952fa7d808a751b207464d74b41e3edf8ee454\t./\u0000"
+  }
+];
+
+test('Git ls-tree cwd-relative: directory content selectors', async t => {
+  const { mkdir, chmod } = await import('node:fs/promises');
+  const { executeGit } = await import('./git-owned-fixture.mjs');
+  const f = await fixture(t);
+  await f.run(['init']);
+  await mkdir(join(f.dir, 'sub/deep'), { recursive: true });
+  await mkdir(join(f.dir, 'sibling'));
+  const files = {
+    'root.txt': 'root\n', 'sub/local.txt': 'local\n',
+    'sub/deep/leaf.txt': 'leaf\n', 'sibling/peer.txt': 'peer\n',
+  };
+  for (const [name, content] of Object.entries(files)) {
+    await writeFile(join(f.dir, name), content, { mode: 0o644 });
+    await chmod(join(f.dir, name), 0o644);
+  }
+  await f.run(['add', '--all']);
+  await f.run(['commit', '-m', 'fixture']);
+  const index = await readFile(join(f.dir, '.git/index'));
+  const observations = [];
+  for (const sample of lsTreeDirectoryCases) {
+    const result = await executeGit(sample.args, {
+      ...f.ctx, cwd: join(f.dir, sample.cwd),
+      env: { ...f.ctx.env, GIT_LITERAL_PATHSPECS: '1' },
+    });
+    observations.push({ name: sample.name, ...result });
+  }
+  t.diagnostic(JSON.stringify({ observations }));
+  assert.deepEqual(await readFile(join(f.dir, '.git/index')), index);
+  for (const [name, content] of Object.entries(files)) {
+    assert.equal(await readFile(join(f.dir, name), 'utf8'), content);
+  }
+  assert.equal(f.owner.resourceCount, 0);
+  assert.deepEqual(await f.records(), []);
+  assert.deepEqual(observations, lsTreeDirectoryCases.map(({ name, stdout }) => ({
+    name, stdout, stderr: '', exitCode: 0,
+  })));
+});
