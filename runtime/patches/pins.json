@@ -983,7 +983,7 @@
     "dsh-session-stats.diff": {
       "0.3.0-rc.1": {
         "node_modules/@deepseek-ai/dsh-session-stats/lib/index.js": {
-          "after": "415022b9305f021b7a007b7bf249b4799b35956a95d0590531d154b6aa2ec8d7",
+          "after": "632cf7ff99926dd7362561f19b3738d83aba5de17be08141f8c8a842ca52d483",
           "before": "d4599ba27785d98b0269bb6cbd7340fe2789df76d73e6897f9e5dcec41e92e2a"
         }
       }
