@@ -1,3 +1,4 @@
+# Append listed definitions directly; rc.1 wraps each ordinary candidate in a transient singleton array (tool-candidate-list-cost.test.mjs).
 # Capture phone Agent epoch and logged turn before asynchronous policy; upstream has no per-call attribution; phone-caller-context.test.mjs.
 # Attach each direct task its committed tool/call sequence, without attributing skipped calls; upstream omits it; phone-caller-context.test.mjs.
 # Emit scoped phone run completion from committed turn/end; upstream has no native phone lifecycle; phone-caller-context.test.mjs.
@@ -227,3 +228,21 @@
  		const node = {};
  		assignCompiledNode(task.destination, node);
  		tasks.push({
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/shared-DQyaYz78.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/shared-DQyaYz78.js
+@@ -768,7 +768,14 @@
+ * @returns definitions in candidate order.
+ */
+ function listToolCandidates(candidates) {
+-	return [...candidates.values()].flatMap((candidate) => candidate instanceof AmbiguousCandidate ? candidate.definitions : [candidate]);
++	const snapshot = [...candidates.values()];
++	const definitions = [];
++	for (const candidate of snapshot) {
++		if (candidate instanceof AmbiguousCandidate) {
++			for (const definition of candidate.definitions) definitions.push(definition);
++		} else definitions.push(candidate);
++	}
++	return definitions;
+ }
+ /**
+ * Resolve a registry listing to one definition per name.
