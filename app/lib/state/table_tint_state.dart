@@ -40,8 +40,12 @@ const transparentFill = Color(0x00000000);
 class TableTintController extends Notifier<TableTint> {
   static const key = 'chat.table_tint';
 
+  // A choice made while the stored value is loading takes precedence.
+  bool _chosen = false;
+
   @override
   TableTint build() {
+    _chosen = false;
     unawaited(_read());
     return TableTint.follow;
   }
@@ -55,11 +59,12 @@ class TableTintController extends Notifier<TableTint> {
       // 纯 Dart 测试没有 SharedPreferences:停在默认那一档。
       return;
     }
+    if (!ref.mounted || _chosen) return;
     if (stored != null && stored != state) state = stored;
   }
 
   Future<void> set(TableTint tint) async {
-    if (tint == state) return;
+    _chosen = true;
     state = tint;
     try {
       final prefs = await SharedPreferences.getInstance();
