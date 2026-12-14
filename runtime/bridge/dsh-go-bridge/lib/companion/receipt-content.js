@@ -64,20 +64,21 @@ const supportedXml = value => [...value].every(char => {
     code >= 0xe000 && code <= 0xfffd || code >= 0x10000 && code <= 0x10ffff;
 });
 function readField(key, extraction) {
-  const candidates = []; let invalid = false;
+  let candidate;
   for (const page of extraction.pages) for (const line of page.lines) {
     const found = patterns[key].exec(line.text.trim());
     if (!found) continue;
-    if (line.text.length > 2048 || !supportedXml(line.text)) { invalid = true; continue; }
+    if (line.text.length > 2048 || !supportedXml(line.text))
+      return unverifiedField(`${key}_ambiguous_or_unsupported`);
     const raw = found[1], value = key === 'date' ? calendarDate(raw) : key === 'amount' ? money(raw)
       : raw && raw.length <= 512 ? raw : null;
-    if (!value) { invalid = true; continue; }
-    candidates.push({value, evidence: {page: page.page, lineStart: line.line, lineEnd: line.line, quote: line.text}});
+    // Later lines cannot restore a field once an invalid or conflicting value was found.
+    if (!value || candidate && candidate.value !== value)
+      return unverifiedField(`${key}_ambiguous_or_unsupported`);
+    candidate ??= {value, evidence: {page: page.page, lineStart: line.line, lineEnd: line.line, quote: line.text}};
   }
-  if (invalid || new Set(candidates.map(value => value.value)).size > 1)
-    return unverifiedField(`${key}_ambiguous_or_unsupported`);
-  if (!candidates.length) return unverifiedField(`${key}_not_verified`);
-  return {state: 'verified', value: candidates[0].value, evidence: candidates[0].evidence, reason: null};
+  if (!candidate) return unverifiedField(`${key}_not_verified`);
+  return {state: 'verified', value: candidate.value, evidence: candidate.evidence, reason: null};
 }
 export function receiptObservation(binding, {read = null, extraction = null, reason = null} = {}) {
   const emptyTextLayer = /\.pdf$/iu.test(binding.entry.name) && extraction !== null &&
