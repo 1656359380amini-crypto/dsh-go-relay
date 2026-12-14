@@ -130,7 +130,7 @@ test('wire image validation rejects malformed data and absent capabilities befor
 });
 
 test('refused input is cleaned immediately, but unknown delivery keeps its files until close', async t => {
-  const refused = await setup(t, { submit: () => ({ accepted: false, reason: 'busy' }) });
+  const refused = await setup(t, { submit: () => ({ accepted: false, dropped: true, reason: 'busy' }) });
   const refusal = await refused.hub.submit(refused.key, { text: '', clientMessageId: 'no', images: [wireImage()] });
   assert.equal(refusal.accepted, false);
   const refusedRef = refused.session.submitted[0].images?.[0];
