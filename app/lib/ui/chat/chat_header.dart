@@ -322,9 +322,11 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                                   ],
                                 ),
                               ),
+                              // Not a DSH session: no clock, only the pill's
+                              // own right padding, as the cap draws with none.
                               end: widget.dshSession
                                   ? HeaderScheduleCap(pillHeight: pillHeight)
-                                  : const SizedBox.shrink(),
+                                  : const SizedBox(width: HeaderScheduleCap.padding),
                             ),
                           ),
                         ),
