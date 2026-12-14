@@ -114,18 +114,26 @@ export function createChildProcessFacade(spawnJob) {
     const buffers = { stdout: [], stderr: [] }, sizes = { stdout: 0, stderr: 0 };
     let failure;
     child.on('error', error => { failure ??= error; });
-    for (const label of ['stdout', 'stderr']) child[label]?.on('data', chunk => {
-      if (failure?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return;
-      const bytes = Buffer.from(chunk), remaining = Math.max(0, max - sizes[label]);
-      if (bytes.length > remaining) {
-        if (remaining) buffers[label].push(bytes.subarray(0, remaining));
-        failure = Object.assign(new RangeError(`${label} maxBuffer length exceeded`), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' });
-        child.kill();
-      } else buffers[label].push(bytes);
-      sizes[label] += bytes.length;
-    });
+    for (const label of ['stdout', 'stderr']) {
+      const stream = child[label];
+      if (encoding !== 'buffer') stream?.setEncoding(encoding);
+      stream?.on('data', chunk => {
+        if (failure?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return;
+        const value = stream.readableEncoding ? chunk : Buffer.from(chunk);
+        const length = stream.readableEncoding ? Buffer.byteLength(value, stream.readableEncoding) : value.length;
+        const remaining = Math.max(0, max - sizes[label]);
+        if (length > remaining) {
+          // Node counts encoded bytes, but slices the decoded string on overflow.
+          if (remaining) buffers[label].push(value.slice(0, remaining));
+          failure = Object.assign(new RangeError(`${label} maxBuffer length exceeded`), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' });
+          child.kill();
+        } else buffers[label].push(value);
+        sizes[label] += length;
+      });
+    }
     child.once('close', (code, signal) => {
-      const decode = label => { const bytes = Buffer.concat(buffers[label]); return encoding === 'buffer' ? bytes : bytes.toString(encoding); };
+      const decode = label => encoding !== 'buffer' || child[label]?.readableEncoding
+        ? buffers[label].join('') : Buffer.concat(buffers[label]);
       const stdout = decode('stdout'), stderr = decode('stderr');
       if (!failure && (code !== 0 || signal)) failure = Object.assign(new Error(`Command failed: ${file}`), { code, signal, killed: child.killed, cmd: [file, ...args].join(' ') });
       callback?.(failure ?? null, stdout, stderr);
