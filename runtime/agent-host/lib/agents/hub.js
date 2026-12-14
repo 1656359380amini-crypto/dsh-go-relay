@@ -75,6 +75,7 @@ export class AgentHub {
   #custom;
   #detected = new Map();
   #detecting = new Set();
+  #querying = new Set();
   #live = new Map();
   #opening = Promise.resolve();
   #closing = new Set();
@@ -279,9 +280,13 @@ export class AgentHub {
   /** The backend's own session catalog (resume picker), when it has one. */
   async sessions(backendId, { cwd, locale } = {}) {
     const backend = (await this.#backends()).backends.get(backendId);
+    if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
     if (backend.catalog === undefined) return [];
-    const rows = await backend.catalog.list(cwd ? { cwd } : { allProjects: true });
+    const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true });
+    const querying = query.catch(() => {}).finally(() => this.#querying.delete(querying));
+    this.#querying.add(querying);
+    const rows = await query;
     return rows.map(row => ({
       id: row.id,
       title: row.title?.text ?? '',
@@ -631,7 +636,7 @@ export class AgentHub {
     this.#disposed = true;
     clearInterval(this.#reaper);
     this.#stopInstall.abort();
-    await Promise.all([this.#opening, ...this.#detecting, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
+    await Promise.all([this.#opening, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
     const loaded = await this.#module?.catch(() => undefined);
     await loaded?.module.closeAllCodexHubs?.();
