@@ -40,6 +40,7 @@ import { createExecHostRoutes } from './exec-hosts/routes.js';
 import { AGENTS_CHANNEL_PATH, AGENTS_ROOT, createAgentRoutes } from './agents/routes.js';
 import { mountAgentHost } from './agents/remote.js';
 import { createDshAsk } from './agents/dsh-ask.js';
+import { mountTerminalAdmission } from './terminals/admission.js';
 
 export const name = "dsh-go-bridge";
 
@@ -318,6 +319,7 @@ function packageList(ctx, graph) {
 }
 
 export function apply(ctx, config) {
+  mountTerminalAdmission(ctx);
   const options = isObject(config) ? config : {};
   const persist = options.persist !== false;
   const open = [...DEFAULT_OPEN_ROUTES, ...(Array.isArray(options.openRoutes) ? options.openRoutes.filter((r) => typeof r === "string") : [])];
