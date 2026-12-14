@@ -36,15 +36,20 @@ class Runtime {
 
 function fixture(t, maxTerminals = 1, beforeApply) {
   const hooks = new Map(), stops = [], services = new Map();
-  const controller = {}, provision = {name: 'terminalController', value: controller};
+  const controller = {}, label = Symbol('terminalController');
+  const configuration = {maxTerminals, unattendedTimeoutMs: 1234, activityPollIntervalMs: 17, cleanupRetryMs: 19};
+  const fiber = {state: 2, provisions: new Set(), effectiveConfig: configuration, config: {maxTerminals: 99}};
+  const provision = {name: 'terminalController', value: controller, ctx: {fiber}};
+  fiber.provisions.add(provision);
   const entries = [
     {fiber: {state: 2, provisions: new Set(), effectiveConfig: {maxTerminals: 99}}},
-    {fiber: {state: 2, provisions: new Set([provision]), effectiveConfig: {maxTerminals}}},
+    {fiber},
   ];
   services.set('terminalController', controller);
   services.set('loader', {entries: () => entries});
   const ctx = {
-    reflect: {store: {}},
+    [Symbol.for('cordis.isolate')]: {terminalController: label},
+    reflect: {store: {[label]: provision}},
     on(name, callback, options = {}) {
       const row = {callback, options}, rows = hooks.get(name) ?? [];
       if (options.prepend) rows.unshift(row); else rows.push(row);
@@ -68,7 +73,7 @@ function fixture(t, maxTerminals = 1, beforeApply) {
     }
     return runtime;
   }
-  return {register, dispose};
+  return {register, dispose, ctx, fiber, configuration};
 }
 
 const limitReached = error => error.code === 'terminal/limit-reached' &&
@@ -149,4 +154,31 @@ test('the admission dependency becomes available only after the shared hook can 
   const handle = await first;
   await assert.rejects(runtime.spawnTerminal({}), limitReached);
   await handle.terminate();
+});
+
+test('a ready controller consumer observes its effective limit before the bridge injection callback runs', async t => {
+  let resume;
+  const f = fixture(t, 1, ({ctx}) => {
+    const inject = ctx.inject;
+    ctx.inject = function (names, callback) {
+      if (!names.includes('terminalController')) return inject.call(this, names, callback);
+      resume = () => inject.call(this, names, callback);
+    };
+    ctx.reflect.store[Symbol('another-world')] = {
+      name: 'terminalController', value: {}, ctx: {fiber: {state: 2, effectiveConfig: {maxTerminals: 99}}},
+    };
+  });
+  const runtime = f.register(new Runtime()), handle = await runtime.spawnTerminal({});
+  t.after(() => handle.terminate());
+  try { await assert.rejects(runtime.spawnTerminal({}), limitReached); }
+  finally { resume?.(); }
+  const admission = f.ctx.get('dshGoTerminalAdmission');
+  assert.strictEqual(admission.configuration, f.configuration);
+  assert.equal(admission.configuration.unattendedTimeoutMs, 1234);
+  assert.throws(() => { admission.configuration = {}; }, TypeError);
+  f.fiber.state = 5;
+  assert.equal(admission.configuration, undefined, 'unloading config must not remain current');
+  f.fiber.state = 2;
+  await f.dispose();
+  assert.equal(admission.configuration, undefined, 'disposed admission must not expose a live configuration');
 });
