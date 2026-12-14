@@ -26,6 +26,7 @@
     "lib/agents/*.js",
     "lib/terminals/*.js",
     "lib/vendor/agent-backends",
+    "lib/vendor/terminal-helper",
     "cordis.patch.yml",
     "PRESET-NOTICE.txt",
     "PDF-DEPENDENCY.md",

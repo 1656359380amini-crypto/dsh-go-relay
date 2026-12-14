@@ -1,0 +1,37 @@
+{
+  "scope": "Public terminal-controller src exports with their locked pure-JavaScript dependencies; no PTY implementation is included.",
+  "packages": {
+    "@deepseek-ai/dsh-api-terminal-controller": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-util-values": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-deque": "0.3.0-rc.1",
+    "@xterm/headless": "6.0.0",
+    "@xterm/addon-serialize": "0.14.0"
+  },
+  "sources": {
+    "@deepseek-ai/dsh-api-terminal-controller/src/agent.ts": "4fdaf731965c09a10161b04d17c7222109abcac05b0dd57b23133617d8dc8931",
+    "@deepseek-ai/dsh-api-terminal-controller/src/retention.ts": "fb853787cf4944c5a7d4b37c9f8aaf11cbd17e4578c86339fc0d12f24295bd09",
+    "@deepseek-ai/dsh-api-terminal-controller/src/screen.ts": "97a7122ab866f562f63f9276df8fa63a8dffb57a7143831287064e1b8f9b4495",
+    "@deepseek-ai/dsh-api-terminal-controller/src/shells.ts": "f7e6be45e83c1761a4fd97bd6c019955b235bc0eca8c555e644178e57bda288f",
+    "@deepseek-ai/dsh-api-terminal-controller/src/stream.ts": "ee2be2eafd6f0d32e215a98ca9776e06f30a114619e9b14697abcd6d2c65e96b",
+    "@deepseek-ai/dsh-api-terminal-controller/src/terminal.ts": "72579ce76694d8bad09323ad8040ad5085de82a4bcba48821a3c999dfcb92bb5",
+    "@deepseek-ai/dsh-deque/lib/index.js": "2408939cfecf325c42b1f03fef1f2ab8b964feff8418fb49a28c6f25b4a5f765",
+    "@deepseek-ai/dsh-error/lib/index.js": "e81cbc8c93426149f586873a37c203fd4dc8bb3112a54ccd0a6ea039437ea820",
+    "@deepseek-ai/dsh-typert-protocol/src/remote-error.ts": "268522872d3687137a024061faa396669e0a379e8412446b0ed1fe7d7b3cc88b",
+    "@deepseek-ai/dsh-util-values/lib/index.js": "f0a19f9dea540d84f3c6048c35468d6530150d75e507f21aad66aec85f6d255f",
+    "@xterm/addon-serialize/lib/addon-serialize.js": "65d8dd7c2b3b37a77f583ea5e0d14a23bbcc846e4ae0d6bb534ae12a380aea0d",
+    "@xterm/headless/lib-headless/xterm-headless.js": "17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed"
+  },
+  "build": {
+    "esbuild": "0.27.3",
+    "target": "node22",
+    "runtimeImports": []
+  },
+  "files": {
+    "terminal-helper.mjs": {
+      "bytes": 240636,
+      "sha256": "8b08d15f5b484cb42839dfe8bc64876fd04efd38d1891427cbc4fa18ac44deaa"
+    }
+  }
+}
