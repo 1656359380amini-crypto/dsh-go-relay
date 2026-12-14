@@ -2324,6 +2324,27 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get agentModelDefault => '默认模型';
+
+  @override
+  String agentModelLater(String name) {
+    return '开一次对话后，这里会列出 $name 能用的模型和思考深度。在那之前，新对话用它自己的默认设置。';
+  }
+
+  @override
+  String agentModelOwn(String name) {
+    return '$name 没有给出可选的模型，用的是它自己的设置。';
+  }
+
+  @override
+  String agentImagesUnsupported(String name) {
+    return '$name 这个对话收不了图片';
+  }
+
+  @override
+  String get agentImagesTooLarge => '图片太多太大，一次发不过去，少放几张再发';
+
+  @override
   String get agentCustomTitle => '自定义 Agent';
 
   @override
@@ -2631,6 +2652,71 @@ class L10nZh extends L10n {
 
   @override
   String get agentApiKeysUnsupported => '这台主机还不支持 API Key，更新主机上的 DSH Go 后再试';
+
+  @override
+  String get agentsTitle => 'Agent';
+
+  @override
+  String agentsReady(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count 个可用');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentsInUse => '使用中';
+
+  @override
+  String get agentsUse => '用它聊天';
+
+  @override
+  String get agentsNote => '编程 Agent 在这台主机上运行，各用自己的账号或 API Key。';
+
+  @override
+  String get agentsManage => '管理 Agent';
+
+  @override
+  String get agentsManageHint => '安装、登录、API Key 和默认设置';
+
+  @override
+  String agentsInstallHint(String name) {
+    return '把 $name 装到这台主机上';
+  }
+
+  @override
+  String get agentSignInClaude => '用 Claude 账号登录';
+
+  @override
+  String get agentSignInCode => '授权码';
+
+  @override
+  String get agentSignInSwitchPaste => '用浏览器登录另一个账号';
+
+  @override
+  String get agentModeAcceptEdits => '接受编辑';
+
+  @override
+  String get agentModePlan => '计划模式';
+
+  @override
+  String get agentModeBypass => '跳过权限';
+
+  @override
+  String get agentModeReadOnly => '只读';
+
+  @override
+  String get agentModeAuto => '自动';
+
+  @override
+  String get agentModeFullAccess => '完全访问';
+
+  @override
+  String get agentControlModeAgyDefault => '改文件直接做，跑命令前先问你';
+
+  @override
+  String get agentControlModeAgyAuto => '大多数操作直接做，不可逆的仍会问你';
+
+  @override
+  String get agentSettingsDefaultsUnknownModels => '模型和思考深度';
 
   @override
   String get agentSlashGroupApp => 'App';

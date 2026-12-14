@@ -4340,6 +4340,36 @@ abstract class L10n {
   /// **'{name}（按需加载）'**
   String agentContextDeferred(String name);
 
+  /// No description provided for @agentModelDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认模型'**
+  String get agentModelDefault;
+
+  /// No description provided for @agentModelLater.
+  ///
+  /// In zh, this message translates to:
+  /// **'开一次对话后，这里会列出 {name} 能用的模型和思考深度。在那之前，新对话用它自己的默认设置。'**
+  String agentModelLater(String name);
+
+  /// No description provided for @agentModelOwn.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 没有给出可选的模型，用的是它自己的设置。'**
+  String agentModelOwn(String name);
+
+  /// No description provided for @agentImagesUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 这个对话收不了图片'**
+  String agentImagesUnsupported(String name);
+
+  /// No description provided for @agentImagesTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片太多太大，一次发不过去，少放几张再发'**
+  String get agentImagesTooLarge;
+
   /// No description provided for @agentCustomTitle.
   ///
   /// In zh, this message translates to:
@@ -4891,6 +4921,126 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'这台主机还不支持 API Key，更新主机上的 DSH Go 后再试'**
   String get agentApiKeysUnsupported;
+
+  /// No description provided for @agentsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Agent'**
+  String get agentsTitle;
+
+  /// No description provided for @agentsReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count, plural, other{{count} 个可用}}'**
+  String agentsReady(int count);
+
+  /// No description provided for @agentsInUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用中'**
+  String get agentsInUse;
+
+  /// No description provided for @agentsUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'用它聊天'**
+  String get agentsUse;
+
+  /// No description provided for @agentsNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'编程 Agent 在这台主机上运行，各用自己的账号或 API Key。'**
+  String get agentsNote;
+
+  /// No description provided for @agentsManage.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理 Agent'**
+  String get agentsManage;
+
+  /// No description provided for @agentsManageHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'安装、登录、API Key 和默认设置'**
+  String get agentsManageHint;
+
+  /// No description provided for @agentsInstallHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'把 {name} 装到这台主机上'**
+  String agentsInstallHint(String name);
+
+  /// No description provided for @agentSignInClaude.
+  ///
+  /// In zh, this message translates to:
+  /// **'用 Claude 账号登录'**
+  String get agentSignInClaude;
+
+  /// No description provided for @agentSignInCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'授权码'**
+  String get agentSignInCode;
+
+  /// No description provided for @agentSignInSwitchPaste.
+  ///
+  /// In zh, this message translates to:
+  /// **'用浏览器登录另一个账号'**
+  String get agentSignInSwitchPaste;
+
+  /// No description provided for @agentModeAcceptEdits.
+  ///
+  /// In zh, this message translates to:
+  /// **'接受编辑'**
+  String get agentModeAcceptEdits;
+
+  /// No description provided for @agentModePlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'计划模式'**
+  String get agentModePlan;
+
+  /// No description provided for @agentModeBypass.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过权限'**
+  String get agentModeBypass;
+
+  /// No description provided for @agentModeReadOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'只读'**
+  String get agentModeReadOnly;
+
+  /// No description provided for @agentModeAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get agentModeAuto;
+
+  /// No description provided for @agentModeFullAccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'完全访问'**
+  String get agentModeFullAccess;
+
+  /// No description provided for @agentControlModeAgyDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'改文件直接做，跑命令前先问你'**
+  String get agentControlModeAgyDefault;
+
+  /// No description provided for @agentControlModeAgyAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'大多数操作直接做，不可逆的仍会问你'**
+  String get agentControlModeAgyAuto;
+
+  /// No description provided for @agentSettingsDefaultsUnknownModels.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型和思考深度'**
+  String get agentSettingsDefaultsUnknownModels;
 
   /// No description provided for @agentSlashGroupApp.
   ///

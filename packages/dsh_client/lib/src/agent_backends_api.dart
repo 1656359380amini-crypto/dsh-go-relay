@@ -248,12 +248,55 @@ class AgentCommand {
   final String? argumentHint;
 }
 
+/// The pictures one input may carry, as the Host admits them (already within
+/// what its channel can carry, which may be less than the backend takes).
+class AgentImageLimits {
+  const AgentImageLimits({
+    required this.mediaTypes,
+    required this.maxImageBytes,
+    required this.maxMessageImageBytes,
+    required this.maxImagesPerMessage,
+    required this.maxImageDimension,
+    required this.maxImagePixels,
+  });
+
+  /// Null without limits, or with any of them missing.
+  static AgentImageLimits? fromJson(Object? json) {
+    final map = asMap(json);
+    if (map == null) return null;
+    final bytes = asInt(map['maxImageBytes']);
+    final total = asInt(map['maxMessageImageBytes']);
+    final count = asInt(map['maxImagesPerMessage']);
+    final side = asInt(map['maxImageDimension']);
+    final pixels = asInt(map['maxImagePixels']);
+    if (bytes == null || total == null || count == null || side == null || pixels == null) return null;
+    return AgentImageLimits(
+      mediaTypes: [for (final type in asListOrEmpty(map['mediaTypes'])) ?asString(type)],
+      maxImageBytes: bytes,
+      maxMessageImageBytes: total,
+      maxImagesPerMessage: count,
+      maxImageDimension: side,
+      maxImagePixels: pixels,
+    );
+  }
+
+  final List<String> mediaTypes;
+  final int maxImageBytes;
+  final int maxMessageImageBytes;
+  final int maxImagesPerMessage;
+  final int maxImageDimension;
+  final int maxImagePixels;
+}
+
+/// A picture sent with an input; [bytes] are an image of [mediaType].
+typedef AgentInputImage = ({String mediaType, List<int> bytes, String? name});
+
 /// What one open session supports; anything absent is not offered.
 class AgentSessionCapabilities {
   const AgentSessionCapabilities({
     this.permissions = false,
     this.questions = false,
-    this.images = false,
+    this.imageLimits,
     this.model,
     this.models = const [],
     this.mode,
@@ -277,7 +320,7 @@ class AgentSessionCapabilities {
     return AgentSessionCapabilities(
       permissions: asBool(map['permissions']) ?? false,
       questions: asBool(map['questions']) ?? false,
-      images: asMap(map['images']) != null,
+      imageLimits: AgentImageLimits.fromJson(map['images']),
       model: asString(models?['current']),
       models: asListOrEmpty(models?['options']).map(AgentOption.fromJson).toList(growable: false),
       mode: asString(modes?['current']),
@@ -296,7 +339,10 @@ class AgentSessionCapabilities {
 
   final bool permissions;
   final bool questions;
-  final bool images;
+
+  /// Null: the session takes no pictures.
+  final AgentImageLimits? imageLimits;
+  bool get images => imageLimits != null;
 
   /// Null when the backend cannot switch models (the model is its call).
   final String? model;
@@ -328,7 +374,7 @@ class AgentSessionCapabilities {
   }) => AgentSessionCapabilities(
     permissions: permissions,
     questions: questions,
-    images: images,
+    imageLimits: imageLimits,
     model: model ?? this.model,
     models: models,
     mode: mode ?? this.mode,
@@ -481,16 +527,26 @@ class AgentChannel {
   Future<void> close(String key) => request('close', {'key': key});
 
   /// [placement] while a turn runs: `steer` (told at its next step) or
-  /// `followup` (after it); `turn` when idle.
+  /// `followup` (after it); `turn` when idle. [images] must already be within
+  /// the session's [AgentImageLimits]; the Host refuses the input otherwise.
   Future<AgentSubmitReceipt> submit(
     String key,
     String text, {
     required String clientMessageId,
     String placement = 'turn',
+    List<AgentInputImage> images = const [],
   }) async => AgentSubmitReceipt.fromJson(
     await request('submit', {
       'key': key,
-      'input': {'text': text, 'clientMessageId': clientMessageId},
+      'input': {
+        'text': text,
+        'clientMessageId': clientMessageId,
+        if (images.isNotEmpty)
+          'images': [
+            for (final image in images)
+              {'mediaType': image.mediaType, 'base64': base64Encode(image.bytes), 'name': ?image.name},
+          ],
+      },
       'placement': placement,
     }),
   );

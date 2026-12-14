@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
+import '../share_code/image_shrink.dart';
 import 'agent_settings_state.dart';
+import 'attachments.dart' show DraftAttachment;
 import 'chat_state.dart' show PendingPrompt, SendMode;
 import 'connection_state.dart';
 import 'hosts_state.dart';
@@ -137,6 +139,21 @@ class AgentChatView {
   final String? error;
 
   bool get started => session != null;
+
+  /// This view with [capabilities] in place of the session's (the controls
+  /// of a chat that has none yet: agentChatControlsProvider).
+  AgentChatView withCapabilities(AgentSessionCapabilities capabilities) => AgentChatView(
+    backendId: backendId,
+    transcript: transcript,
+    revision: revision,
+    pending: pending,
+    session: session,
+    capabilities: capabilities,
+    opening: opening,
+    stopping: stopping,
+    connected: connected,
+    error: error,
+  );
   bool get running => transcript.running;
   String? get title => transcript.title;
   String? get model => transcript.model ?? capabilities.model;
@@ -330,21 +347,23 @@ class AgentChatController extends Notifier<AgentChatView> {
 
   String? _cwd() => ref.read(agentNewChatCwdProvider);
 
-  /// Sends [text]. While a turn runs it waits for that turn ([steer]: told
-  /// at its next step instead).
-  Future<void> send(String text, {bool steer = false}) async {
+  /// Sends [text] with [images] (fitted to what the session takes, see
+  /// [fitAgentImages]). While a turn runs it waits for that turn ([steer]:
+  /// told at its next step instead). False only when it surely did not go
+  /// out: the composer takes it back, as DSH's does.
+  Future<bool> send(String text, {bool steer = false, List<DraftAttachment> images = const []}) async {
     final channel = _channel;
     final trimmed = text.trim();
-    if (channel == null || trimmed.isEmpty || _pending != null) return;
-    if (trimmed == '/login' && await _login(channel)) return;
+    if (channel == null || (trimmed.isEmpty && images.isEmpty) || _pending != null) return false;
+    if (images.isEmpty && trimmed == '/login' && await _login(channel)) return true;
     final running = state.running;
     if (running && !state.acceptsWhileRunning) {
       state = _view(error: appL10n.agentBackendBusy);
-      return;
+      return false;
     }
     if (!await _reattach()) {
       state = _view(error: appL10n.agentBackendOffline);
-      return;
+      return false;
     }
     final id = 'm${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${Random().nextInt(1 << 20)}';
     _pending = PendingPrompt(
@@ -352,29 +371,53 @@ class AgentChatController extends Notifier<AgentChatView> {
       text: trimmed,
       time: DateTime.now(),
       mode: running ? (steer ? SendMode.steer : SendMode.queue) : SendMode.now,
+      attachments: images,
     );
     state = _view(opening: state.session == null);
+    var submitted = false;
     try {
       if (state.session == null) await _create(channel);
+      final pictures = images.isEmpty ? const <AgentInputImage>[] : await _fit(images);
+      submitted = true;
       final receipt = await channel.submit(
         state.session!.key,
         trimmed,
         clientMessageId: id,
         placement: running ? (steer ? 'steer' : 'followup') : 'turn',
+        images: pictures,
       );
       if (!receipt.accepted) {
         _pending = null;
         state = _view(error: receipt.reason ?? appL10n.agentBackendBusy);
-      } else if (running) {
+        return false;
+      }
+      if (running) {
         // A queued message shows in the backend's own queue from here.
         _pending = null;
         state = _view();
       }
+      return true;
+    } on AgentImageProblem catch (problem) {
+      _pending = null;
+      state = _view(error: problem.message);
+      return false;
     } catch (error) {
-      // An unknown outcome stays unknown: the bubble goes, nothing is resent.
+      // An unknown outcome stays unknown: the bubble goes, nothing is resent
+      // (true: it may have gone). Failing before that, the draft comes back.
       _pending = null;
       state = _view(error: _describe(error));
+      return submitted;
     }
+  }
+
+  /// [images] as the open session takes them.
+  Future<List<AgentInputImage>> _fit(List<DraftAttachment> images) async {
+    final limits = state.capabilities.imageLimits;
+    if (limits == null) {
+      final label = ref.read(agentBackendsProvider).value?.backends.where((b) => b.id == _backend).firstOrNull?.label;
+      throw AgentImageProblem(appL10n.agentImagesUnsupported(label ?? _backend));
+    }
+    return fitAgentImages(images, limits);
   }
 
   /// `/login` runs the backend's own sign-in (its steps arrive as a card)
@@ -407,7 +450,7 @@ class AgentChatController extends Notifier<AgentChatView> {
 
   /// Stops the running turn, then starts a new one with [text] once it has
   /// ended (or after a few seconds, whatever the agent says).
-  Future<void> interruptAndSend(String text) async {
+  Future<bool> interruptAndSend(String text, {List<DraftAttachment> images = const []}) async {
     if (state.running) {
       final ended = Completer<void>();
       _idle = ended;
@@ -415,7 +458,12 @@ class AgentChatController extends Notifier<AgentChatView> {
       await ended.future.timeout(const Duration(seconds: 8), onTimeout: () {});
       if (identical(_idle, ended)) _idle = null;
     }
-    await send(text);
+    return send(text, images: images);
+  }
+
+  /// The banner's ×.
+  void dismissError() {
+    if (state.error != null) state = _view(opening: state.opening, stopping: state.stopping);
   }
 
   /// DSH's approval card answered: the backend's own option of that kind.
@@ -596,6 +644,42 @@ class AgentChatController extends Notifier<AgentChatView> {
 }
 
 const _same = Object();
+
+/// Why pictures could not go with an input, in the user's words.
+class AgentImageProblem implements Exception {
+  const AgentImageProblem(this.message);
+  final String message;
+}
+
+/// The longest side a picture is sent at, however much more a session takes:
+/// a model gains nothing past it.
+const _agentImageSide = 2048;
+
+/// Pictures smaller than this side are not worth sending: fewer of them must go.
+const _agentImageMinSide = 512;
+
+/// [images] as [limits] admit them: scaled down together, a step at a time,
+/// until each is within the session's sides and pixels and all of them share
+/// the bytes one input may carry. Throws [AgentImageProblem].
+Future<List<AgentInputImage>> fitAgentImages(List<DraftAttachment> images, AgentImageLimits limits) async {
+  if (images.length > limits.maxImagesPerMessage) {
+    throw AgentImageProblem(appL10n.chatAttachmentLimit(limits.maxImagesPerMessage));
+  }
+  final share = min(limits.maxImageBytes, limits.maxMessageImageBytes ~/ max(1, images.length));
+  var side = min(_agentImageSide, min(limits.maxImageDimension, sqrt(limits.maxImagePixels).floor()));
+  while (true) {
+    final fitted = <AgentInputImage>[];
+    for (final image in images) {
+      final shrunk = await shrinkImage(image.bytes, maxSide: side);
+      if (shrunk == null) throw AgentImageProblem(appL10n.chatReadImageFailed);
+      if (shrunk.bytes.length > share) break;
+      fitted.add((mediaType: shrunk.mediaType, bytes: shrunk.bytes, name: image.name.length > 256 ? null : image.name));
+    }
+    if (fitted.length == images.length) return fitted;
+    if (side <= _agentImageMinSide) throw AgentImageProblem(appL10n.agentImagesTooLarge);
+    side = max(_agentImageMinSide, (side * 0.75).round());
+  }
+}
 
 final agentChatProvider = NotifierProvider<AgentChatController, AgentChatView>(AgentChatController.new);
 

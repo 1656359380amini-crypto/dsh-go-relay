@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/l10n.dart';
 import 'agent_backend_state.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
@@ -77,6 +78,7 @@ class AgentChatDefaults {
     this.models = const [],
     this.modes = const [],
     this.efforts = const [],
+    this.images = false,
   });
 
   factory AgentChatDefaults.fromJson(Object? json) {
@@ -93,6 +95,7 @@ class AgentChatDefaults {
       models: options('models'),
       modes: options('modes'),
       efforts: options('efforts'),
+      images: map['images'] == true,
     );
   }
 
@@ -107,6 +110,9 @@ class AgentChatDefaults {
   final List<AgentOption> modes;
   final List<AgentOption> efforts;
 
+  /// The last session took pictures.
+  final bool images;
+
   Map<String, Object?> toJson() {
     List<Map<String, Object?>> rows(List<AgentOption> options) => [
       for (final option in options) {'id': option.id, 'label': option.label, 'description': ?option.description},
@@ -119,8 +125,37 @@ class AgentChatDefaults {
       'models': rows(models),
       'modes': rows(modes),
       'efforts': rows(efforts),
+      'images': images,
     };
   }
+}
+
+/// The permission modes Claude, Codex and agy are known to offer, so one can
+/// be picked for new chats before a session of theirs has listed its own.
+List<AgentOption> agentKnownModes(String backend) {
+  final l10n = appL10n;
+  AgentOption mode(String id, String label) => AgentOption(id: id, label: label);
+  return switch (backend) {
+    'claude' => [
+      mode('default', l10n.commonDefault),
+      mode('acceptEdits', l10n.agentModeAcceptEdits),
+      mode('plan', l10n.agentModePlan),
+      mode('bypassPermissions', l10n.agentModeBypass),
+    ],
+    'codex' => [
+      mode('read-only', l10n.agentModeReadOnly),
+      mode('auto', l10n.agentModeAuto),
+      mode('full-access', l10n.agentModeFullAccess),
+    ],
+    'acp:agy' => [
+      mode('default', l10n.commonDefault),
+      mode('accept-edits', l10n.agentModeAcceptEdits),
+      mode('auto', l10n.agentModeAuto),
+      mode('plan', l10n.agentModePlan),
+      mode('bypassPermissions', l10n.agentModeBypass),
+    ],
+    _ => const [],
+  };
 }
 
 String _defaultsKey(HostRef host, String backend) => 'agent_defaults.${host.kind.name}.${host.id}.$backend';
@@ -130,10 +165,14 @@ String _defaultsKey(HostRef host, String backend) => 'agent_defaults.${host.kind
 Future<AgentChatDefaults> readAgentChatDefaults(HostRef host, String backend) async {
   try {
     final stored = (await SharedPreferences.getInstance()).getString(_defaultsKey(host, backend));
-    return stored == null ? const AgentChatDefaults() : AgentChatDefaults.fromJson(jsonDecode(stored));
-  } catch (_) {
-    return const AgentChatDefaults();
-  }
+    if (stored != null) {
+      final defaults = AgentChatDefaults.fromJson(jsonDecode(stored));
+      if (defaults.learned) return defaults;
+      // A mode picked before any session keeps its place among the known ones.
+      return AgentChatDefaults(mode: defaults.mode, modes: agentKnownModes(backend));
+    }
+  } catch (_) {}
+  return AgentChatDefaults(modes: agentKnownModes(backend));
 }
 
 /// One agent's new-chat defaults on the active Host.
@@ -151,7 +190,7 @@ class AgentChatDefaultsController extends Notifier<AgentChatDefaults> {
         if (ref.mounted && _host == host) state = stored;
       }),
     );
-    return const AgentChatDefaults();
+    return AgentChatDefaults(modes: agentKnownModes(_backend));
   }
 
   /// A pick for new chats; null leaves that one to the agent.
@@ -164,6 +203,7 @@ class AgentChatDefaultsController extends Notifier<AgentChatDefaults> {
       models: d.models,
       modes: d.modes,
       efforts: d.efforts,
+      images: d.images,
     ),
   );
 
@@ -177,6 +217,7 @@ class AgentChatDefaultsController extends Notifier<AgentChatDefaults> {
       models: caps.models,
       modes: caps.modes,
       efforts: caps.efforts,
+      images: caps.images,
     ),
   );
 
@@ -197,3 +238,49 @@ const _keep = Object();
 final agentChatDefaultsProvider = NotifierProvider.family<AgentChatDefaultsController, AgentChatDefaults, String>(
   AgentChatDefaultsController.new,
 );
+
+/// What the chat's model, thinking-depth and mode controls show and offer: the
+/// open session's own, or before one opens, what a new chat will start on (the
+/// new-chat defaults, among the choices the agent's last session offered).
+/// [unknown]: no session of this agent has been seen, so there is nothing to
+/// offer yet.
+final agentChatControlsProvider = Provider<({AgentChatView view, bool unknown})>((ref) {
+  final view = ref.watch(agentChatProvider);
+  if (view.started) return (view: view, unknown: false);
+  final defaults = ref.watch(agentChatDefaultsProvider(view.backendId));
+  return (
+    view: view.withCapabilities(
+      AgentSessionCapabilities(
+        model: defaults.model,
+        models: defaults.models,
+        mode: defaults.mode,
+        modes: defaults.modes,
+        effort: defaults.effort,
+        efforts: defaults.efforts,
+      ),
+    ),
+    unknown: !defaults.learned,
+  );
+});
+
+/// Picks [model] for the open session, or before one opens, for new chats
+/// (applied when the session opens).
+Future<void> pickAgentModel(WidgetRef ref, String model) {
+  final view = ref.read(agentChatProvider);
+  if (view.started) return ref.read(agentChatProvider.notifier).setModel(model);
+  return ref.read(agentChatDefaultsProvider(view.backendId).notifier).pick(model: model);
+}
+
+/// As [pickAgentModel], for the thinking depth (null: the agent's own).
+Future<void> pickAgentEffort(WidgetRef ref, String? effort) {
+  final view = ref.read(agentChatProvider);
+  if (view.started) return ref.read(agentChatProvider.notifier).setEffort(effort);
+  return ref.read(agentChatDefaultsProvider(view.backendId).notifier).pick(effort: effort);
+}
+
+/// As [pickAgentModel], for the permission mode.
+Future<void> pickAgentMode(WidgetRef ref, String mode) {
+  final view = ref.read(agentChatProvider);
+  if (view.started) return ref.read(agentChatProvider.notifier).setMode(mode);
+  return ref.read(agentChatDefaultsProvider(view.backendId).notifier).pick(mode: mode);
+}

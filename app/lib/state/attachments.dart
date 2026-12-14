@@ -126,6 +126,46 @@ int totalAttachmentBytes(Iterable<DraftAttachment> attachments) {
 String? attachmentBudgetProblem(int heldBytes, DraftAttachment a, {int limit = maxMessageBytes}) =>
     heldBytes + a.size > limit ? appL10n.stateAttachmentTotalLimit : null;
 
+/// What of [picked] joins a tray already holding [held] (at most [limit]
+/// pieces, within the byte budget), and the first problem with the rest
+/// ([problem], if given, is said first).
+({List<DraftAttachment> ok, String? problem}) admitDrafts(
+  List<DraftAttachment> held,
+  Iterable<DraftAttachment> picked, {
+  int limit = maxAttachments,
+  String? problem,
+}) {
+  final room = limit - held.length;
+  var heldBytes = totalAttachmentBytes(held);
+  final ok = <DraftAttachment>[];
+  for (final a in picked) {
+    final p = attachmentProblem(a) ?? attachmentBudgetProblem(heldBytes, a);
+    if (p != null) {
+      problem ??= p;
+    } else if (ok.length < room) {
+      ok.add(a);
+      heldBytes += a.size;
+    } else {
+      problem ??= appL10n.chatAttachmentLimit(limit);
+    }
+  }
+  return (ok: ok, problem: problem);
+}
+
+/// An image from the keyboard (screenshot, sticker) as a draft; null when it
+/// brought no bytes.
+DraftAttachment? keyboardPicture(KeyboardInsertedContent content) {
+  final data = content.data;
+  if (data == null || data.isEmpty) return null;
+  final extension = switch (content.mimeType) {
+    'image/jpeg' => 'jpg',
+    'image/gif' => 'gif',
+    'image/webp' => 'webp',
+    _ => 'png',
+  };
+  return DraftAttachment.sniff('${appL10n.fileImageName}.$extension', data);
+}
+
 /// The system pickers behind the composer's ＋ menu. Tests swap in a fake.
 abstract class AttachmentPicker {
   Future<List<DraftAttachment>> pickImages({required int limit});

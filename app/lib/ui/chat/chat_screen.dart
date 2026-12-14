@@ -13,7 +13,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../agents/header_agents.dart' show HeaderBack;
-import '../common/edge_fade.dart';
 import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
 import '../../diagnostics/app_error_log.dart';
@@ -24,15 +23,7 @@ import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
 import '../../speech/read_aloud.dart';
-import '../../speech/voice_cloud.dart';
-import '../../state/android_features.dart';
-import '../../state/account_state.dart';
 import '../speech/voice_call_page.dart';
-import '../../state/streaming_asr_state.dart';
-import '../../state/streaming_pcm_state.dart';
-import '../../voice/live_words.dart';
-import '../../voice/live_words_model.dart';
-import '../../voice/streaming_pcm.dart';
 import '../../state/agents_state.dart' show subagentParentProvider;
 import '../../state/attachments.dart';
 import '../../state/balance_state.dart';
@@ -66,17 +57,12 @@ import '../../state/settings_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../../state/usage_state.dart';
 import '../../state/voice_state.dart';
-import '../../state/voice_model_state.dart';
-import '../../state/voice_settings.dart';
 import '../../state/workspaces_state.dart' show selectedWorkspaceProvider, workspaceTitle;
 import '../../usage/usage_stats.dart';
-import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
-import '../common/pressable.dart';
 import '../common/ui_trace.dart';
-import '../common/sheet_title_bar.dart';
 import '../common/smooth_size.dart';
 import '../common/status_dot.dart';
 import '../features/all_features_page.dart';
@@ -94,10 +80,8 @@ import '../safe_mode/safe_mode_banner.dart';
 import '../session/exec_host_sheet.dart' show execHostLabel;
 import '../session/session_detail_page.dart';
 import '../settings/media_settings_page.dart' show MediaSettingsPage, showMediaInstallSheet, showMediaUnavailableSheet;
-import '../settings/settings_widgets.dart' show SettingsTile;
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../shell/drawer/folder_sheets.dart';
-import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../wallpaper/wallpaper_backdrop.dart';
 import '../workspace/workspace_switcher.dart' show showWorkspaceSheet;
@@ -108,6 +92,7 @@ import 'chat_header.dart';
 import 'chat_list.dart';
 import 'composer.dart';
 import 'composer_toast.dart';
+import 'reply_feel.dart';
 import 'dock/chat_dock.dart';
 import 'dock/dock_stack.dart';
 import 'dock/timeline_bar.dart';
@@ -125,6 +110,7 @@ import 'run_info.dart';
 import 'slash_palette.dart';
 import 'trajectory_sheet.dart';
 import 'usage_sheet.dart';
+import 'voice/chat_voice.dart';
 import 'voice/voice_controller.dart';
 import 'widgets/activity_strip.dart';
 import 'widgets/attachments.dart';
@@ -132,44 +118,10 @@ import 'widgets/notice_row.dart';
 import 'widgets/permission_pill.dart';
 import 'widgets/plus_panel.dart';
 import 'widgets/quote_chip.dart';
+import 'widgets/send_mode.dart';
 import 'widgets/read_only_bar.dart';
 import 'widgets/phone_skill_banner.dart';
 import 'widgets/unknown_results_banner.dart';
-
-/// A turn this long lands with its full beat and chime when it finishes in the conversation on
-/// screen; a shorter one only settles, barely felt (it was watched).
-const _feelDoneAfter = Duration(seconds: 10);
-
-/// The reply streaming in, null when nothing streams.
-String? _streamingText(ChatState s) => switch (s.items.lastOrNull) {
-  AssistantChatItem(streaming: true, :final text) => text,
-  _ => null,
-};
-
-/// The current turn's tools: how many have started, come back, and failed.
-(int, int, int) _toolBeats(ChatState s) {
-  var started = 0;
-  var done = 0;
-  var failed = 0;
-  for (final item in s.items.reversed) {
-    if (item is UserChatItem) break;
-    if (item is! ToolChatItem) continue;
-    switch (item.status) {
-      // Not yet started, or waiting on the person (the approval's own knock says so).
-      case ToolStatus.streaming || ToolStatus.awaitingApproval:
-        break;
-      case ToolStatus.succeeded:
-        started++;
-        done++;
-      case ToolStatus.failed:
-        started++;
-        failed++;
-      case ToolStatus.running || ToolStatus.denied || ToolStatus.cancelled:
-        started++;
-    }
-  }
-  return (started, done, failed);
-}
 
 /// 聊天页:玻璃顶栏 + 消息列表 + 玻璃输入条。
 ///
@@ -458,56 +410,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     WidgetsBinding.instance.addObserver(this);
     _scheduleInteraction();
     ref.listenManual(currentSessionProvider, (_, _) => _scheduleInteraction());
-    _voice = VoiceInputController(
-      input: _input,
-      bridge: ref.read(voiceBridgeProvider),
-      allowRemote: ref.read(voiceSettingsProvider.notifier).allowsRemote,
-      mode: () async {
-        final mode = await ref.read(voiceSettingsProvider.notifier).ready();
-        return mounted && ref.read(harmonyLocalVoiceProvider) ? voiceModeOnHarmonyLocal(mode) : mode;
-      },
-      harmony: () => ref.read(operatingSystemProvider) == 'ohos',
-      cloud: (mode) => ref.read(voiceCloudProvider)(mode),
-      cloudLikely: () => ref.read(voiceCloudLikelyProvider)(),
-      signedIn: () => ref.read(accountProvider).signedIn,
-      liveWords: (onWords) async {
-        final pcm = ref.read(streamingPcmCaptureProvider);
-        final asr = ref.read(streamingAsrProvider);
-        try {
-          final chosen = await liveWordsModel(ref);
-          if (chosen == null || !mounted) return null;
-          final live = LiveWords(pcm, asr, chosen.model, StreamingPcmSource.dictation, onWords, trial: chosen.trial);
-          await live.start();
-          return live;
-        } on Object {
-          // Without live words dictation works as before.
-          return null;
-        }
-      },
-      // The voice model lives in the on-device engine: it counts for that host only.
-      modelReady: () =>
-          mounted &&
-          (ref.read(activeConnectionProvider).value?.isLocal ?? false) &&
-          ref.read(voiceModelProvider).status == VoiceModelStatus.ready,
-      // The capability probe is async and can finish after this page is gone.
-      client: () => mounted ? ref.read(activeConnectionProvider).value?.client : null,
-      inputOwner: () => mounted ? ref.read(activeHostProvider) : null,
-      onRecognized: () {
-        if (mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.voice);
-      },
-    );
-    // A download or deletion changes capabilities without replacing the host.
-    ref.listenManual(voiceModelProvider.select((s) => s.status == VoiceModelStatus.ready), (_, _) {
-      if (mounted && (ref.read(activeConnectionProvider).value?.isLocal ?? false)) {
-        unawaited(_voice.refreshAfterModelChange());
-      }
-    });
-    // Opting into a Remote recognizer can make the microphone available.
-    ref.listenManual(voiceSettingsProvider, (_, _) {
-      if (mounted && ref.read(activeConnectionProvider).value?.kind == HostKind.relay) {
-        unawaited(_voice.refreshAfterModelChange());
-      }
-    });
+    _voice = chatVoiceInput(ref, _input, () => mounted);
     _voiceFlag = ref.read(voiceInputActiveProvider.notifier);
     _voice.addListener(_reportVoice);
     _draftKey = ref.read(currentSessionProvider) ?? 'new';
@@ -1170,38 +1073,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       setState(() => _sendToolbar = intent);
       return;
     }
-    final mode = await showAppSheet<SendMode>(
-      context,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SheetTitleBar(appL10n.chatSendMode),
-            SheetGroup(
-              margin: const EdgeInsets.symmetric(horizontal: SheetTitleBar.inset),
-              children: [
-                for (final (mode, icon, title, subtitle) in [
-                  (SendMode.steer, AppIcons.steer, appL10n.chatSteer, appL10n.chatSteerHint),
-                  (SendMode.interrupt, AppIcons.interrupt, appL10n.chatInterruptAndSend, appL10n.chatInterruptHint),
-                  (SendMode.queue, AppIcons.queued, appL10n.chatQueue, appL10n.chatQueueHint),
-                ])
-                  SettingsTile(
-                    tinted: false,
-                    chevron: false,
-                    icon: icon,
-                    title: title,
-                    subtitle: subtitle,
-                    onTap: () => Navigator.pop(sheet, mode),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-          ],
-        ),
-      ),
-    );
+    final mode = await showSendModeSheet(context);
     if (mode == null || !_matchesSendIntent(intent)) {
       return;
     }
@@ -1352,35 +1224,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   /// An image from the keyboard (screenshot, sticker): into the tray, not sent.
   void _pasteContent(KeyboardInsertedContent content) {
-    final data = content.data;
-    if (data == null || data.isEmpty) {
-      _toast(appL10n.chatReadImageFailed);
-      return;
-    }
-    final extension = switch (content.mimeType) {
-      'image/jpeg' => 'jpg',
-      'image/gif' => 'gif',
-      'image/webp' => 'webp',
-      _ => 'png',
-    };
-    _addDrafts([DraftAttachment.sniff('${appL10n.fileImageName}.$extension', data)]);
+    final picture = keyboardPicture(content);
+    if (picture == null) return _toast(appL10n.chatReadImageFailed);
+    _addDrafts([picture]);
   }
 
   void _addDrafts(List<DraftAttachment> picked, {String? problem}) {
-    final room = maxAttachments - _drafts.length;
-    var heldBytes = totalAttachmentBytes(_drafts);
-    final ok = <DraftAttachment>[];
-    for (final a in picked) {
-      final p = attachmentProblem(a) ?? attachmentBudgetProblem(heldBytes, a);
-      if (p != null) {
-        problem ??= p;
-      } else if (ok.length < room) {
-        ok.add(a);
-        heldBytes += a.size;
-      } else {
-        problem ??= appL10n.chatAttachmentLimit(maxAttachments);
-      }
-    }
+    final (:ok, problem: said) = admitDrafts(_drafts, picked, problem: problem);
     if (ok.isNotEmpty) {
       setState(() {
         _drafts = [..._drafts, ...ok];
@@ -1388,7 +1238,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       });
       _saveDraft();
     }
-    if (problem != null) _toast(problem);
+    if (said != null) _toast(said);
   }
 
   void _removeDraft(DraftAttachment a) {
@@ -1954,11 +1804,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         } else if (previous == true) {
           _dismissSendToolbar();
           final last = ref.read(chatProvider(sessionId)).turns.lastOrNull;
-          final end = switch (last?.endReason?.kind) {
-            'aborted' => AlertKind.stopped,
-            null || 'completed' || 'max-tokens' => AlertKind.done,
-            _ => AlertKind.failed,
-          };
+          final end = turnEndOf(last);
           _spoken = switch (end) {
             AlertKind.stopped => l10n.commonStopped,
             AlertKind.done => l10n.chatTurnCompleted,
@@ -1968,16 +1814,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           // say it, notify_state.dart): a failure always; a finish in full only after a turn
           // long enough to have looked away from, else barely; a stop was the person's own, felt
           // and heard at the stop key (composer.dart).
-          if (ModalRoute.isCurrentOf(context) ?? true) {
-            switch (end) {
-              case AlertKind.done when (last?.duration ?? Duration.zero) < _feelDoneAfter:
-                Feel.moment(Haptic.settle, Cue.settle);
-              case AlertKind.stopped:
-                break;
-              default:
-                end.feel();
-            }
-          }
+          if (ModalRoute.isCurrentOf(context) ?? true) feelTurnEnd(end, last?.duration);
           ref.read(balanceProvider.notifier).refresh();
         }
       });
@@ -1993,20 +1830,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       bool inFront() => ModalRoute.isCurrentOf(context) ?? true;
       // The reply coming in, felt while this page is the one in front: its words, its paragraphs
       // and code, its tools starting and coming back.
-      ref.listen(chatProvider(sessionId).select(_streamingText), (previous, next) {
+      ref.listen(chatProvider(sessionId).select((s) => streamingReplyText(s.items)), (previous, next) {
         if (next == null) return _texture.reset();
         final beat = _texture.next(next);
         if (beat != null && inFront()) Feel.stream(beat);
       });
-      ref.listen(chatProvider(sessionId).select(_toolBeats), (previous, next) {
+      ref.listen(chatProvider(sessionId).select((s) => toolBeats(s.items)), (previous, next) {
         if (previous == null || !ref.read(chatProvider(sessionId)).running || !inFront()) return;
-        if (next.$3 > previous.$3) {
-          Feel.tool(ok: false);
-        } else if (next.$2 > previous.$2) {
-          Feel.tool(ok: true);
-        } else if (next.$1 > previous.$1) {
-          Feel.tool();
-        }
+        feelToolBeats(previous, next);
       });
     }
 
@@ -2555,7 +2386,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         decoratePanel: false,
                         deferEscapeToFocus: _focus,
                         onDismiss: _dismissSendToolbar,
-                        panel: _SendModeToolbar(onPick: _pickSendToolbarMode),
+                        panel: SendModeToolbar(onPick: _pickSendToolbarMode),
                         bar: Composer(
                           // Same-host reconnects must not detach an active hold or its editor.
                           key: ValueKey((host, sessionId)),
@@ -2816,97 +2647,4 @@ class _SendToolbarIntent {
   final String text;
   final List<DraftAttachment> drafts;
   final String? quote;
-}
-
-/// Compact floating glass capsule expanded directly above the composer when
-/// long-pressing send during a running turn (gated by `AppMotion.dynamicToolbar`).
-class _SendModeToolbar extends StatelessWidget {
-  const _SendModeToolbar({required this.onPick});
-
-  final ValueChanged<SendMode> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dsh = DshColors.of(context);
-    final items = [
-      (SendMode.steer, AppIcons.steer, l10n.chatSteer, l10n.chatSteerHint, colors.primary, true),
-      (SendMode.interrupt, AppIcons.interrupt, l10n.chatInterruptAndSend, l10n.chatInterruptHint, dsh.warning, false),
-      (SendMode.queue, AppIcons.queued, l10n.chatQueue, l10n.chatQueueHint, colors.onSurfaceVariant, false),
-    ];
-    return Align(
-      alignment: AlignmentDirectional.centerEnd,
-      child: Semantics(
-        container: true,
-        label: l10n.chatSendMode,
-        child: GlassSurface(
-          key: const ValueKey('send-mode-toolbar'),
-          tier: GlassTier.chrome,
-          stadium: true,
-          padding: const EdgeInsets.all(5),
-          child: Material(
-            type: MaterialType.transparency,
-            child: HorizontalEdgeFade(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: [
-                    for (final (mode, icon, label, hint, iconColor, highlight) in items)
-                      Tooltip(
-                        message: hint,
-                        child: Semantics(
-                          button: true,
-                          label: label,
-                          hint: hint,
-                          excludeSemantics: true,
-                          onTap: () => onPick(mode),
-                          child: Pressable(
-                            child: InkWell(
-                              key: ValueKey('send-mode-${mode.name}'),
-                              customBorder: const StadiumBorder(),
-                              onTap: () => onPick(mode),
-                              child: Container(
-                                constraints: const BoxConstraints(minHeight: 36),
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                decoration: highlight
-                                    ? ShapeDecoration(
-                                        color: colors.primary.withValues(alpha: 0.1),
-                                        shape: const StadiumBorder(),
-                                      )
-                                    : null,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  spacing: 6,
-                                  children: [
-                                    Icon(icon, size: 16, color: iconColor),
-                                    Text(
-                                      label,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: theme.textTheme.labelMedium?.copyWith(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w500,
-                                        color: colors.onSurface,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

@@ -2418,6 +2418,27 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get agentModelDefault => 'Default model';
+
+  @override
+  String agentModelLater(String name) {
+    return 'Once you\'ve had a chat with $name, its models and thinking levels show here. Until then, new chats use its own defaults.';
+  }
+
+  @override
+  String agentModelOwn(String name) {
+    return '$name offers no models to pick here; it uses its own settings.';
+  }
+
+  @override
+  String agentImagesUnsupported(String name) {
+    return 'This chat with $name can\'t take pictures';
+  }
+
+  @override
+  String get agentImagesTooLarge => 'Too many large pictures to send at once. Try fewer.';
+
+  @override
   String get agentCustomTitle => 'Custom agents';
 
   @override
@@ -2728,6 +2749,71 @@ class L10nEn extends L10n {
 
   @override
   String get agentApiKeysUnsupported => 'This host doesn\'t take API keys yet. Update DSH Go there and try again.';
+
+  @override
+  String get agentsTitle => 'Agents';
+
+  @override
+  String agentsReady(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count ready', one: '1 ready');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentsInUse => 'In use';
+
+  @override
+  String get agentsUse => 'Chat with it';
+
+  @override
+  String get agentsNote => 'Coding agents run on this host, each on its own account or API key.';
+
+  @override
+  String get agentsManage => 'Manage agents';
+
+  @override
+  String get agentsManageHint => 'Install, sign in, API keys and defaults';
+
+  @override
+  String agentsInstallHint(String name) {
+    return 'Install $name on this host';
+  }
+
+  @override
+  String get agentSignInClaude => 'Sign in with a Claude account';
+
+  @override
+  String get agentSignInCode => 'Authorization code';
+
+  @override
+  String get agentSignInSwitchPaste => 'Sign in to another account in the browser';
+
+  @override
+  String get agentModeAcceptEdits => 'Accept edits';
+
+  @override
+  String get agentModePlan => 'Plan mode';
+
+  @override
+  String get agentModeBypass => 'Bypass permissions';
+
+  @override
+  String get agentModeReadOnly => 'Read only';
+
+  @override
+  String get agentModeAuto => 'Auto';
+
+  @override
+  String get agentModeFullAccess => 'Full access';
+
+  @override
+  String get agentControlModeAgyDefault => 'Edits files on its own; asks before running commands';
+
+  @override
+  String get agentControlModeAgyAuto => 'Does most things on its own; still asks before what can\'t be undone';
+
+  @override
+  String get agentSettingsDefaultsUnknownModels => 'Model and thinking depth';
 
   @override
   String get agentSlashGroupApp => 'App';

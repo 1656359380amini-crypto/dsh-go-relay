@@ -15,7 +15,9 @@
 // ```
 //
 // A model applies at once and the sheet stays; a depth applies and the sheet
-// closes once the thumb has landed, as DSH's does.
+// closes once the thumb has landed, as DSH's does. Before the chat has a
+// session, they show and set what new chats start on (the agent's settings'
+// 新对话默认值), as DSH's sheet does for its new chat.
 
 import 'dart:async';
 
@@ -26,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/agent_backend_state.dart';
+import '../../../state/agent_settings_state.dart';
 import '../../common/app_sheet.dart';
 import '../../common/segmented_pill.dart';
 import '../../common/sheet_title_bar.dart';
@@ -40,26 +43,33 @@ import '../model_sheet.dart' show ComposerFootPill, ModelCardGrid, effortLabel;
 /// release date: `anthropic/claude-sonnet-4-5-20250929` → `claude-sonnet-4-5`.
 String? agentShortModel(String? id) => id?.split('/').last.replaceFirst(RegExp(r'-\d{8}$'), '');
 
+/// What the model capsules say ([agentChatControlsProvider]): the model and
+/// the depth; 「默认模型」 where the agent picks it itself (a new chat that
+/// leaves it to the agent or knows none yet, an agent that names none).
+({String name, String? effort}) _modelLabel(L10n l10n, AgentChatView view) {
+  final caps = view.capabilities;
+  final model = view.model;
+  final name =
+      caps.models.where((o) => o.id == model).firstOrNull?.label ??
+      agentShortModel(model) ??
+      (caps.models.isEmpty || !view.started ? l10n.agentModelDefault : l10n.viewModelSelect);
+  final effort = switch (view.effort) {
+    final id? => effortLabel(id, caps.efforts.where((o) => o.id == id).firstOrNull?.label),
+    null => null,
+  };
+  return (name: name, effort: effort);
+}
+
 /// The header's right capsule: 「Opus 4.5 · 高 ⌄」, the glass, type and
 /// insets of DSH's ModelChip. A tap opens [showAgentModelSheet].
 class AgentModelChip extends ConsumerWidget {
-  const AgentModelChip({super.key, required this.view});
-
-  final AgentChatView view;
+  const AgentModelChip({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final caps = view.capabilities;
-    final model = view.model;
-    if (model == null && caps.models.isEmpty && caps.efforts.isEmpty) return const SizedBox.shrink();
     final l10n = context.l10n;
+    final (name: label, :effort) = _modelLabel(l10n, ref.watch(agentChatControlsProvider).view);
     final theme = Theme.of(context);
-    final label =
-        caps.models.where((o) => o.id == model).firstOrNull?.label ?? agentShortModel(model) ?? l10n.viewModelSelect;
-    final effort = switch (view.effort) {
-      final id? => effortLabel(id, caps.efforts.where((o) => o.id == id).firstOrNull?.label),
-      null => null,
-    };
     final em = MediaQuery.textScalerOf(context).scale(13);
     void open() => unawaited(showAgentModelSheet(context));
     return GlassSurface(
@@ -141,8 +151,6 @@ class _ModelSheet extends ConsumerStatefulWidget {
 }
 
 class _ModelSheetState extends ConsumerState<_ModelSheet> {
-  late final AgentChatController _controller = ref.read(agentChatProvider.notifier);
-
   /// Picked here and not yet switched (the check moves at once).
   String? _model;
 
@@ -161,7 +169,7 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
   Future<void> _pickModel(String id) async {
     Feel.tick();
     setState(() => _model = id);
-    await _controller.setModel(id);
+    await pickAgentModel(ref, id);
     if (mounted) setState(() => _model = null);
   }
 
@@ -172,14 +180,14 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
     _close = Timer(settle, () {
       if (mounted) Navigator.of(context).maybePop();
     });
-    await _controller.setEffort(effort);
+    await pickAgentEffort(ref, effort);
     if (mounted) setState(() => _effort = null);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final view = ref.watch(agentChatProvider);
+    final (:view, :unknown) = ref.watch(agentChatControlsProvider);
     final caps = view.capabilities;
     final agent =
         ref.watch(
@@ -206,6 +214,17 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             SheetTitleBar(l10n.viewModelSelect),
+            // Nothing to pick from: no session of this agent seen yet, or one
+            // that offers no choice.
+            if (unknown || (caps.models.isEmpty && efforts.isEmpty))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(inset, 4, inset, 4),
+                child: Text(
+                  unknown ? l10n.agentModelLater(agent) : l10n.agentModelOwn(agent),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
+                ),
+              ),
             if (models.isNotEmpty) ...[
               SheetSectionLabel(agent),
               Padding(
@@ -270,25 +289,15 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
   }
 }
 
-/// The agent's model at the composer's foot on a phone, where DSH puts its
-/// own once a conversation has started and the header has no room for it.
-class AgentComposerModelPill extends StatelessWidget {
-  const AgentComposerModelPill({super.key, required this.view});
-
-  final AgentChatView view;
+/// The agent's model at the composer's foot on a phone while typing, where
+/// DSH puts its own (a new chat's too: what it will start on).
+class AgentComposerModelPill extends ConsumerWidget {
+  const AgentComposerModelPill({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final caps = view.capabilities;
-    final model = view.model;
-    if (model == null && caps.models.isEmpty && caps.efforts.isEmpty) return const SizedBox.shrink();
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final name =
-        caps.models.where((o) => o.id == model).firstOrNull?.label ?? agentShortModel(model) ?? l10n.viewModelSelect;
-    final effort = switch (view.effort) {
-      final id? => effortLabel(id, caps.efforts.where((o) => o.id == id).firstOrNull?.label),
-      null => null,
-    };
+    final (:name, :effort) = _modelLabel(l10n, ref.watch(agentChatControlsProvider).view);
     return ComposerFootPill(
       label: effort == null ? name : '$name $effort',
       semanticsLabel: [

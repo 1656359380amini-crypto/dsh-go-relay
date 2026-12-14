@@ -90,13 +90,16 @@ abstract final class PlusPanelMetrics {
 
 /// The ＋ panel. [files] false (DSH Remote stages no files) leaves 文件 out;
 /// [generate] adds 生成; [call] adds 语音通话; [sessionId] adds 本对话 (a new
-/// chat has no conversation to set yet).
+/// chat has no conversation to set yet). [dsh] false (an external agent's
+/// chat) leaves out what only DSH's conversations use: the plugins' tools and
+/// how phone control and system actions confirm.
 Future<PlusChoice?> showPlusPanel(
   BuildContext context, {
   bool files = true,
   bool generate = false,
   bool call = false,
   String? sessionId,
+  bool dsh = true,
 }) {
   return showAppSheet<PlusChoice>(
     context,
@@ -105,7 +108,7 @@ Future<PlusChoice?> showPlusPanel(
       top: false,
       child: SingleChildScrollView(
         child: SheetNavigator(
-          root: (_) => _PlusRoot(files: files, generate: generate, call: call, sessionId: sessionId),
+          root: (_) => _PlusRoot(files: files, generate: generate, call: call, sessionId: sessionId, dsh: dsh),
         ),
       ),
     ),
@@ -127,18 +130,25 @@ Future<void> showPermissionSheet(BuildContext context, String sessionId) {
 }
 
 class _PlusRoot extends ConsumerWidget {
-  const _PlusRoot({required this.files, required this.generate, required this.call, required this.sessionId});
+  const _PlusRoot({
+    required this.files,
+    required this.generate,
+    required this.call,
+    required this.sessionId,
+    this.dsh = true,
+  });
 
   final bool files;
   final bool generate;
   final bool call;
   final String? sessionId;
+  final bool dsh;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final sessionId = this.sessionId;
-    final phoneOn = ref.watch(phoneProvider.select((s) => s.status.enabled));
+    final phoneOn = dsh && ref.watch(phoneProvider.select((s) => s.status.enabled));
     final tiles = [
       (AttachChoice(AttachSource.gallery), AppIcons.gallery, l10n.chatGallery, 0),
       (AttachChoice(AttachSource.camera), AppIcons.camera, l10n.chatTakePhoto, 2),
@@ -162,10 +172,11 @@ class _PlusRoot extends ConsumerWidget {
             ],
           ),
         ),
-        const _PluginTools(),
+        if (dsh) const _PluginTools(),
         if (sessionId != null) ...[const SizedBox(height: 16), _ThisChatCard(sessionId: sessionId)],
         if (phoneOn) ...[const SizedBox(height: 24), const _PhoneCard()],
-        if (ref.watch(operatingSystemProvider) == 'ohos' &&
+        if (dsh &&
+            ref.watch(operatingSystemProvider) == 'ohos' &&
             ref.watch(systemActionsProvider.select((s) => s.enabled))) ...[
           const SizedBox(height: 24),
           const _SystemActionsCard(),

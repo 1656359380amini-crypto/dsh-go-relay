@@ -231,20 +231,45 @@ class _Removable extends StatelessWidget {
   }
 }
 
+/// A sent picture kept somewhere (a DSH session, an external agent's
+/// conversation): [watch] follows its bytes while shown, [read] fetches them
+/// for the viewer; [tag] is its hero tag.
+typedef HeldPicture = ({
+  String tag,
+  String? name,
+  int? width,
+  int? height,
+  AsyncValue<Uint8List?> Function(WidgetRef ref) watch,
+  Future<Uint8List?> Function(ProviderContainer container) read,
+});
+
 /// Attachments of one user message, right-aligned above its bubble: local
 /// bytes while the message is in flight, then the session's stored copies.
 class SentAttachments extends StatelessWidget {
-  const SentAttachments.pending(this.drafts, {super.key}) : sessionId = null, images = const [], files = const [];
+  const SentAttachments.pending(this.drafts, {super.key})
+    : sessionId = null,
+      images = const [],
+      files = const [],
+      held = const [];
 
   const SentAttachments.echoed({super.key, required String this.sessionId, required this.images, required this.files})
-    : drafts = const [];
+    : drafts = const [],
+      held = const [];
+
+  /// Pictures kept elsewhere than a DSH session ([HeldPicture]).
+  const SentAttachments.held(this.held, {super.key})
+    : drafts = const [],
+      sessionId = null,
+      images = const [],
+      files = const [];
 
   final List<DraftAttachment> drafts;
   final String? sessionId;
   final List<ImageAttachment> images;
   final List<FileAttachment> files;
+  final List<HeldPicture> held;
 
-  bool get isEmpty => drafts.isEmpty && images.isEmpty && files.isEmpty;
+  bool get isEmpty => drafts.isEmpty && images.isEmpty && files.isEmpty && held.isEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -252,7 +277,18 @@ class SentAttachments extends StatelessWidget {
     final draftImages = drafts.where((d) => d.isImage).toList();
     final gallery = _draftGallery(draftImages);
     // One image shows large at its own aspect; several become a grid of squares.
-    final single = draftImages.length + images.length == 1;
+    final single = draftImages.length + images.length + held.length == 1;
+    final sessionPictures = <HeldPicture>[
+      for (final image in images)
+        (
+          tag: 'img-$sessionId-${image.attachmentId}',
+          name: image.name,
+          width: image.width,
+          height: image.height,
+          watch: (ref) => ref.watch(sessionImageProvider((sessionId!, image))),
+          read: (container) => container.read(sessionImageProvider((sessionId!, image)).future),
+        ),
+    ];
     final children = <Widget>[
       for (var i = 0; i < draftImages.length; i++)
         _Thumb(
@@ -261,8 +297,8 @@ class SentAttachments extends StatelessWidget {
           image: MemoryImage(draftImages[i].bytes),
           onTap: () => openAttachmentGallery(context, gallery, initialPage: i),
         ),
-      for (var i = 0; i < images.length; i++)
-        _SessionImage(sessionId: sessionId!, images: images, index: i, single: single),
+      for (var i = 0; i < sessionPictures.length; i++) _HeldImage(pictures: sessionPictures, index: i, single: single),
+      for (var i = 0; i < held.length; i++) _HeldImage(pictures: held, index: i, single: single),
       for (final d in drafts)
         if (!d.isImage) FileCard(name: d.name, bytes: d.size),
       for (final f in files) FileCard(name: f.name ?? l10n.chatFile, bytes: f.bytes),
@@ -334,40 +370,40 @@ class _Thumb extends StatelessWidget {
   }
 }
 
-class _SessionImage extends ConsumerWidget {
-  const _SessionImage({required this.sessionId, required this.images, required this.index, required this.single});
+/// One of a message's sent pictures, fetched when shown (a DSH session's
+/// stored copy, an agent's).
+class _HeldImage extends ConsumerWidget {
+  const _HeldImage({required this.pictures, required this.index, required this.single});
 
-  final String sessionId;
-  final List<ImageAttachment> images;
+  final List<HeldPicture> pictures;
   final int index;
   final bool single;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final attachment = images[index];
-    final bytes = ref.watch(sessionImageProvider((sessionId, attachment)));
+    final attachment = pictures[index];
+    final bytes = attachment.watch(ref);
     final w = attachment.width, h = attachment.height;
     final aspect = (w != null && h != null && h > 0) ? w / h : 1.0;
     final box = single ? null : const Size.square(88);
-    final tag = 'img-$sessionId-${attachment.attachmentId}';
+    final tag = attachment.tag;
     void open() {
       // The bubble may unmount while the viewer is open. Its lazy pages must
       // read through the captured container, never a disposed WidgetRef.
       final container = ProviderScope.containerOf(context, listen: false);
       final gallery = [
-        for (final image in images)
+        for (final image in pictures)
           ViewerImage.lazy(
             name: image.name ?? '',
-            heroTag: 'img-$sessionId-${image.attachmentId}',
-            load: () async =>
-                MemoryImage(await container.read(sessionImageProvider((sessionId, image)).future)),
+            heroTag: image.tag,
+            load: () async => MemoryImage((await image.read(container))!),
           ),
       ];
       openAttachmentGallery(context, gallery, initialPage: index);
     }
 
     return switch (bytes) {
-      AsyncData(:final value) => _Thumb(
+      AsyncData(value: final value?) => _Thumb(
         size: box,
         aspect: aspect,
         heroTag: tag,
@@ -383,7 +419,8 @@ class _SessionImage extends ConsumerWidget {
         child: GestureDetector(
           onTap: open,
           behavior: HitTestBehavior.opaque,
-          child: _ImagePlaceholder(size: box, aspect: aspect, failed: bytes.hasError),
+          // Data without bytes: it is gone (an agent's, past its session).
+          child: _ImagePlaceholder(size: box, aspect: aspect, failed: bytes.hasError || bytes is AsyncData),
         ),
       ),
     };

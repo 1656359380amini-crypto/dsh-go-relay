@@ -50,6 +50,11 @@ String? agentModeHint(L10n l10n, String backend, String mode) => switch ((backen
   ('codex', 'full-access' || 'danger-full-access') => l10n.agentControlModeFullAccess,
   ('codex', 'plan') => l10n.agentControlModeCodexPlan,
   ('codex', 'custom') => l10n.agentControlModeCustom,
+  ('acp:agy', 'default') => l10n.agentControlModeAgyDefault,
+  ('acp:agy', 'accept-edits') => l10n.agentControlModeAcceptEdits,
+  ('acp:agy', 'auto') => l10n.agentControlModeAgyAuto,
+  ('acp:agy', 'plan') => l10n.agentControlModePlan,
+  ('acp:agy', 'bypassPermissions') => l10n.agentControlModeBypass,
   _ => null,
 };
 
@@ -204,7 +209,7 @@ class _ModeSheetState extends ConsumerState<_ModeSheet> {
     if (!mounted) return;
     Feel.tick();
     setState(() => _picked = mode);
-    await ref.read(agentChatProvider.notifier).setMode(mode);
+    await pickAgentMode(ref, mode);
     if (mounted) setState(() => _picked = null);
   }
 
@@ -213,7 +218,8 @@ class _ModeSheetState extends ConsumerState<_ModeSheet> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
-    final view = ref.watch(agentChatProvider);
+    // Before a session: what new chats start on.
+    final view = ref.watch(agentChatControlsProvider).view;
     final modes = view.capabilities.modes;
     final current = _picked ?? view.mode;
     final agent =

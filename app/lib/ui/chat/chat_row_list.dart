@@ -35,6 +35,7 @@ class ChatRowList extends ConsumerStatefulWidget {
     this.bottomInset = 0,
     this.scrolledUnder,
     this.scrollable = true,
+    this.toTop,
   });
 
   final List<ChatRow> rows;
@@ -60,6 +61,9 @@ class ChatRowList extends ConsumerStatefulWidget {
   /// False: a plain column of the same rows for a page that scrolls itself
   /// (no following, no insets).
   final bool scrollable;
+
+  /// As [ChatList.toTop]: the status bar's tap goes to the top (iOS).
+  final StatusBarTop? toTop;
 
   @override
   ConsumerState<ChatRowList> createState() => _ChatRowListState();
@@ -105,8 +109,17 @@ class _ChatRowListState extends ConsumerState<ChatRowList> with TickerProviderSt
     return _anchorPixels - rows - widget.topInset - AppSpace.sm;
   }
 
+  void _goToTop() => unawaited(_runToTop());
+
+  @override
+  void initState() {
+    super.initState();
+    widget.toTop?.onTap = _goToTop;
+  }
+
   @override
   void dispose() {
+    if (widget.toTop?.onTap == _goToTop) widget.toTop?.onTap = null;
     _glide.dispose();
     _scroll.dispose();
     _showJump.dispose();
@@ -118,6 +131,10 @@ class _ChatRowListState extends ConsumerState<ChatRowList> with TickerProviderSt
   @override
   void didUpdateWidget(ChatRowList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.toTop != widget.toTop) {
+      if (oldWidget.toTop?.onTap == _goToTop) oldWidget.toTop?.onTap = null;
+      widget.toTop?.onTap = _goToTop;
+    }
     if (oldWidget.bottomInset != widget.bottomInset && _pinned) _follow();
   }
 

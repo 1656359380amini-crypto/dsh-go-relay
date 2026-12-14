@@ -109,6 +109,45 @@ void main() {
     expect(socket.sent.single, {'id': socket.sent.single['id'], 'op': 'auth', 'key': 'k1', 'action': 'login'});
   });
 
+  test('a session that takes pictures says how many and how large; they go up as base64 with the input', () async {
+    final caps = AgentSessionCapabilities.fromJson({
+      'images': {
+        'mediaTypes': ['image/png', 'image/jpeg', 7],
+        'maxImageBytes': 2097152,
+        'maxMessageImageBytes': 2097152,
+        'maxImagesPerMessage': 20,
+        'maxImageDimension': 2000,
+        'maxImagePixels': 4000000,
+      },
+    });
+    final limits = caps.imageLimits!;
+    expect(caps.images, true);
+    expect(limits.mediaTypes, ['image/png', 'image/jpeg']);
+    expect((limits.maxImageBytes, limits.maxImagesPerMessage, limits.maxImageDimension), (2097152, 20, 2000));
+    expect(AgentSessionCapabilities.fromJson({'images': null}).images, false);
+    expect(AgentSessionCapabilities.fromJson({'images': {'maxImageBytes': 1}}).images, false);
+    expect(caps.copyWith(model: 'm').imageLimits, same(limits));
+
+    final (socket, channel) = fixture();
+    socket.result = {'accepted': true};
+    await channel.submit('k1', 'look', clientMessageId: 'c1');
+    await channel.submit('k1', 'look', clientMessageId: 'c2', images: [
+      (mediaType: 'image/png', bytes: [1, 2, 3], name: 'a.png'),
+      (mediaType: 'image/jpeg', bytes: [4], name: null),
+    ]);
+    expect(socket.sent.map((r) => r['input']), [
+      {'text': 'look', 'clientMessageId': 'c1'},
+      {
+        'text': 'look',
+        'clientMessageId': 'c2',
+        'images': [
+          {'mediaType': 'image/png', 'base64': 'AQID', 'name': 'a.png'},
+          {'mediaType': 'image/jpeg', 'base64': 'BA=='},
+        ],
+      },
+    ]);
+  });
+
   test('a handoff keeps the facts a new agent needs and drops reads and searches', () async {
     final (socket, channel) = fixture();
     socket.result = {

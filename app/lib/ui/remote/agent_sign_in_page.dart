@@ -415,15 +415,19 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
   void _openBrowser() =>
       unawaited(launchUrl(Uri.parse(_job!.url!), mode: LaunchMode.externalApplication).catchError((_) => false));
 
-  /// Back from the browser: what was just copied there, when it is agy's code
-  /// or callback URL, goes in the field. Never submitted, never read otherwise.
+  /// Back from the browser: what was just copied there, when it is the code
+  /// (or agy's callback URL), goes in the field. Never submitted, never read
+  /// otherwise.
   Future<void> _pasteOnReturn() async {
     // HarmonyOS reads the clipboard only through its own paste button.
     if (!_pasting || _submitting || ref.read(operatingSystemProvider) == 'ohos') return;
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
     final plain = text.isNotEmpty && !text.contains(RegExp(r'\s'));
     final callback = text.contains('antigravity.google/oauth-callback') && text.length < 4096;
-    final code = text.startsWith('4/') && text.length < 512;
+    // Google's codes start 4/; Claude's page shows code#state.
+    final code =
+        text.length < 512 &&
+        (_id == 'claude' ? RegExp(r'^[\w-]{16,}#[\w-]{16,}$').hasMatch(text) : text.startsWith('4/'));
     if (!mounted || !_pasting || _submitting || !plain || !(callback || code) || text == _code.text.trim()) return;
     _code.text = text;
     setState(() => _codeError = null);
@@ -512,8 +516,8 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
     final auth = _auth(backend, keyActive: keyActive);
     final accountOk = auth == 'ok';
     final command = _command;
-    // agy reads a pasted code: the App brings it back from the browser, or
-    // (on a Host older than that) only a terminal on the Host will do.
+    // agy and Claude Code read a pasted code: the App brings it back from the
+    // browser, or (on a Host older than that) only a terminal on the Host will do.
     final paste = view?.method == 'paste-code';
     final terminal = view?.requiresTerminal == true;
     final account = !terminal && (view?.canLogin == true || command != null);
@@ -524,7 +528,11 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
       if (account)
         ListPageRow(
           icon: AppIcons.account,
-          title: paste ? l10n.agentSignInGoogle : l10n.agentApiKeyUseAccount,
+          title: !paste
+              ? l10n.agentApiKeyUseAccount
+              : _id == 'claude'
+              ? l10n.agentSignInClaude
+              : l10n.agentSignInGoogle,
           subtitle: accountOk
               ? l10n.agentApiKeyAccountSignedIn
               : view?.canLogin == true
@@ -582,8 +590,9 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
         ),
     ];
 
-    // Switching signs Codex out first; agy switches from the terminal row.
-    final switchable = accountOk && !paste && (view?.canLogin == true || command != null);
+    // Switching signs Codex out first; a pasted-code sign-in keeps the
+    // account it has until the new one is in.
+    final switchable = accountOk && (view?.canLogin == true || command != null);
     return [
       ListPageCard(title: l10n.agentSignInMethods, children: methods),
       if (agentTakesKeys(_id)) FeatureNote(l10n.agentApiKeyNewChatsOnly),
@@ -594,10 +603,16 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
             ListPageRow(
               icon: AppIcons.swap,
               title: l10n.agentSignInSwitchAccount,
-              subtitle: view?.canLogin == true ? l10n.agentSignInSwitchCodex : l10n.agentSignInRunOnHost(command!),
+              subtitle: view?.canLogin != true
+                  ? l10n.agentSignInRunOnHost(command!)
+                  : paste
+                  ? l10n.agentSignInSwitchPaste
+                  : l10n.agentSignInSwitchCodex,
               chevron: false,
               onTap: !idle
                   ? null
+                  : paste && view?.canLogin == true
+                  ? () => unawaited(_start())
                   : view?.canLogin == true
                   ? () => unawaited(_switchAccount(label))
                   : () => setState(() => _flow = _Flow.onHost),
@@ -687,7 +702,7 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
           ),
           const SizedBox(height: 16),
           FormFieldBlock(
-            label: l10n.agentSignInGoogleCode,
+            label: _id == 'claude' ? l10n.agentSignInCode : l10n.agentSignInGoogleCode,
             error: _codeError,
             trailing: FormSmallButton(
               label: l10n.agentSignInGoogleReopen,

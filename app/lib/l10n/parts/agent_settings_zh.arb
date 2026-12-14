@@ -110,5 +110,35 @@
     }
   },
   "agentApiKeysLoadFailed": "读不到保存的 Key",
-  "agentApiKeysUnsupported": "这台主机还不支持 API Key，更新主机上的 DSH Go 后再试"
+  "agentApiKeysUnsupported": "这台主机还不支持 API Key，更新主机上的 DSH Go 后再试",
+  "agentsTitle": "Agent",
+  "agentsReady": "{count, plural, other{{count} 个可用}}",
+  "@agentsReady": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "agentsInUse": "使用中",
+  "agentsUse": "用它聊天",
+  "agentsNote": "编程 Agent 在这台主机上运行，各用自己的账号或 API Key。",
+  "agentsManage": "管理 Agent",
+  "agentsManageHint": "安装、登录、API Key 和默认设置",
+  "agentsInstallHint": "把 {name} 装到这台主机上",
+  "@agentsInstallHint": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "agentSignInClaude": "用 Claude 账号登录",
+  "agentSignInCode": "授权码",
+  "agentSignInSwitchPaste": "用浏览器登录另一个账号",
+  "agentModeAcceptEdits": "接受编辑",
+  "agentModePlan": "计划模式",
+  "agentModeBypass": "跳过权限",
+  "agentModeReadOnly": "只读",
+  "agentModeAuto": "自动",
+  "agentModeFullAccess": "完全访问",
+  "agentControlModeAgyDefault": "改文件直接做，跑命令前先问你",
+  "agentControlModeAgyAuto": "大多数操作直接做，不可逆的仍会问你",
+  "agentSettingsDefaultsUnknownModels": "模型和思考深度"
 }

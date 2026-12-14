@@ -1,5 +1,6 @@
-// The strips above an external agent's composer: Codex's goal, background
-// tasks, a compaction under way, a usage-limit warning, and the messages
+// The strips above an external agent's composer: the todo list, Codex's goal,
+// background tasks, a compaction under way, a usage-limit warning and the run
+// strip, as cards of DSH's deck (dock_stack.dart); above them, the messages
 // waiting for the running turn. Same make-up as DSH's dock (dock_pill.dart).
 
 import 'dart:async';
@@ -25,7 +26,9 @@ import '../../settings/settings_widgets.dart' show settingsTitleStyle;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../dock/dock_pill.dart';
+import '../dock/dock_stack.dart';
 import '../dock/goal_bar.dart' show goalHeadline;
+import '../dock/todo_bar.dart';
 import '../render/ansi_text.dart' show AnsiText;
 import '../run_info.dart' show formatClock, formatSpan;
 import '../usage_sheet.dart' show formatPercent, formatTokens;
@@ -38,24 +41,31 @@ String _taskName(AgentTask task) {
   return description.isNotEmpty ? description : task.command ?? task.kind;
 }
 
-/// The strips above an external agent's composer, top to bottom:
+/// The strips above an external agent's composer, top to bottom, as DSH's
+/// deck ([DockStack]: folded into the front card's row or spread, swiped):
 ///
 /// ```
+/// ( ☑  正在：跑测试                              3/5 )
 /// ( ⚑  目标  把登录迁到新接口…                受阻  ˄ )
 /// ( ●  2 个后台任务运行中 · npm run dev            ⋯ )
 /// ( ●  正在压缩上下文…                              )
 /// ( ⚠  5 小时额度已用 86% · 重置于 今天 18:00       › )
-///                          ( 顺便把测试也补上 )
-///                        ↳ 插话 · 下一步生效
+/// ( 🐋 跑  flutter test                     0:19 )  [accessory]
 /// ```
 ///
 /// Each strip grows in and folds away in its own slot ([DockSlot]); with
-/// nothing to show the column is zero high. Keep it mounted: a strip only
+/// nothing to show the deck is zero high. Keep it mounted: a strip only
 /// animates in a slot that was already there.
 class AgentDocks extends ConsumerWidget {
-  const AgentDocks({super.key, required this.view});
+  const AgentDocks({super.key, required this.view, required this.strip, this.accessory});
 
   final AgentChatView view;
+
+  /// The run strip: the deck's lowest card.
+  final Widget strip;
+
+  /// Right of the front card, as high as it (the mode beside the run strip).
+  final Widget? accessory;
 
   /// A usage window this full warns above the composer.
   static const limitWarning = 0.8;
@@ -74,42 +84,62 @@ class AgentDocks extends ConsumerWidget {
       if (window.utilization >= limitWarning && window.utilization > (limit?.utilization ?? 0)) limit = window;
     }
     final goal = transcript.goal;
-    final queued = transcript.queued;
-    // The glass strips blur the same backdrop and never overlap: one sample.
-    return BackdropGroup(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DockSlot(
-            key: const ValueKey('agent-goal'),
-            child: goal == null ? null : _GoalStrip(goal: goal),
-          ),
-          DockSlot(
-            key: const ValueKey('agent-tasks'),
-            child: tasks.isEmpty ? null : _TasksStrip(tasks: tasks),
-          ),
-          DockSlot(
-            key: const ValueKey('agent-compaction'),
-            child: transcript.compacting == null ? null : const _CompactingStrip(),
-          ),
-          DockSlot(
-            key: const ValueKey('agent-limit'),
-            child: limit == null ? null : _LimitStrip(window: limit),
-          ),
-          _QueuedSlot(
-            child: queued.isEmpty
-                ? null
-                : _QueuedList(
-                    items: queued,
-                    onResend: (item) {
-                      Feel.tick();
-                      unawaited(ref.read(agentChatProvider.notifier).send(item.text, steer: item.placement == 'steer'));
-                    },
-                  ),
-          ),
-        ],
-      ),
+    final todos = TodoDockSummary.of([
+      for (final todo in transcript.todos) TodoItem(todo.content, todo.status),
+    ], running: view.running);
+    return DockStack(
+      cards: [
+        DockSlot(
+          key: const ValueKey('todo'),
+          child: todos == null ? null : TodoBar(key: ValueKey(view.session?.key), summary: todos),
+        ),
+        DockSlot(
+          key: const ValueKey('agent-goal'),
+          child: goal == null ? null : _GoalStrip(goal: goal),
+        ),
+        DockSlot(
+          key: const ValueKey('agent-tasks'),
+          child: tasks.isEmpty ? null : _TasksStrip(tasks: tasks),
+        ),
+        DockSlot(
+          key: const ValueKey('agent-compaction'),
+          child: transcript.compacting == null ? null : const _CompactingStrip(),
+        ),
+        DockSlot(
+          key: const ValueKey('agent-limit'),
+          child: limit == null ? null : _LimitStrip(window: limit),
+        ),
+        strip,
+      ],
+      accessory: accessory,
+    );
+  }
+}
+
+/// The messages waiting for the running turn, above the deck:
+///
+/// ```
+///                          ( 顺便把测试也补上 )
+///                        ↳ 插话 · 下一步生效
+/// ```
+class AgentQueuedSlot extends ConsumerWidget {
+  const AgentQueuedSlot({super.key, required this.view});
+
+  final AgentChatView view;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queued = view.transcript.queued;
+    return _QueuedSlot(
+      child: queued.isEmpty
+          ? null
+          : _QueuedList(
+              items: queued,
+              onResend: (item) {
+                Feel.tick();
+                unawaited(ref.read(agentChatProvider.notifier).send(item.text, steer: item.placement == 'steer'));
+              },
+            ),
     );
   }
 }

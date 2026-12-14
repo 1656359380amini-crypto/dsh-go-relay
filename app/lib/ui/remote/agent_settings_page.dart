@@ -3,7 +3,7 @@
 // with it start with, what its open conversation has loaded, and its version.
 //
 // ```
-//   [✳]  Claude Agent
+//   [✳]  Claude Agent                              [用它聊天]
 //        ● 可用 · 2.0.30
 //     账号与登录
 //   ╭ ◯ 登录            API Key …wxyz · DeepSeek ● › ╮
@@ -29,8 +29,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
+import '../../state/agent_install_state.dart';
 import '../../state/agent_settings_state.dart';
 import '../../state/connection_state.dart';
+import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
 import '../chat/agent/agent_mode_sheet.dart' show agentModeHint;
 import '../chat/agent/agent_model_sheet.dart' show agentShortModel;
@@ -67,7 +69,24 @@ import 'agent_sign_in_page.dart';
 /// the Host says when asked.
 const _installable = {'claude', 'codex', 'acp:pi', 'acp:agy'};
 
-class AgentSettingsPage extends ConsumerStatefulWidget {
+/// Installs [backend] on the active Host and says how it went, if whoever
+/// asked is still on screen (the install itself carries on either way).
+Future<void> installAgentWithNotice(BuildContext context, WidgetRef ref, AgentBackendInfo backend) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final l10n = context.l10n;
+  final failure = await ref.read(agentInstallsProvider.notifier).install(backend);
+  if (!context.mounted) return;
+  if (failure == null) Feel.finished();
+  messenger?.showSnackBar(
+    SnackBar(
+      content: Text(
+        failure == null ? l10n.agentBackendInstalled(backend.label) : l10n.agentBackendInstallFailed(failure),
+      ),
+    ),
+  );
+}
+
+class AgentSettingsPage extends ConsumerWidget {
   const AgentSettingsPage({super.key, required this.backendId});
 
   static Route<void> route(String backendId) =>
@@ -75,63 +94,25 @@ class AgentSettingsPage extends ConsumerStatefulWidget {
 
   final String backendId;
 
-  @override
-  ConsumerState<AgentSettingsPage> createState() => _AgentSettingsPageState();
-}
+  String get _id => backendId;
 
-class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
-  var _installing = false;
-
-  /// The installer's latest line while it runs.
-  String? _progress;
-
-  String get _id => widget.backendId;
-
-  void _push(Route<void> route) => unawaited(Navigator.of(context).push(route));
-
-  Future<void> _install(AgentBackendInfo backend) async {
-    final connection = ref.read(activeConnectionProvider).value;
-    if (connection == null || _installing) return;
-    setState(() {
-      _installing = true;
-      _progress = null;
-    });
-    String? failure;
-    try {
-      failure = await installAgentBackend(
-        connection.client,
-        _id,
-        onLine: (line) {
-          if (mounted) setState(() => _progress = line);
-        },
-      );
-    } catch (error) {
-      failure = switch (error) {
-        DshRemoteException(code: 'agent-backends/unsupported') => appL10n.agentSettingsUpdateUnsupported(backend.label),
-        DshException(:final message) => message,
-        _ => '$error',
-      };
+  /// Chats run on this agent from now on; back to the conversation. One that
+  /// still has to sign in does that first.
+  Future<void> _use(BuildContext context, WidgetRef ref, AgentBackendInfo backend) async {
+    final navigator = Navigator.of(context);
+    if (backend.signInMissing) {
+      unawaited(navigator.push(AgentSignInPage.route(_id, choose: true)));
+      return;
     }
-    if (!mounted) return;
-    setState(() {
-      _installing = false;
-      _progress = null;
-    });
-    ref.read(agentBackendsRefreshProvider.notifier).refresh();
-    final l10n = context.l10n;
-    if (failure == null) Feel.finished();
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(
-          failure == null ? l10n.agentBackendInstalled(backend.label) : l10n.agentBackendInstallFailed(failure),
-        ),
-      ),
-    );
+    Feel.tick();
+    await ref.read(agentBackendChoiceProvider.notifier).select(_id);
+    if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    void push(Route<void> route) => unawaited(Navigator.of(context).push(route));
     final snapshot = ref.watch(agentBackendsProvider);
     final backend = snapshot.value?.backends.where((b) => b.id == _id).firstOrNull;
     if (backend == null) {
@@ -159,8 +140,12 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
 
     final keys = agentTakesKeys(_id) ? ref.watch(agentApiKeysProvider(_id)).value : null;
     final signIn = agentSignInSummary(l10n, backend, keys: keys);
-    final (tone, state) = agentBackendStatus(l10n, backend, installing: _installing);
+    final progress = ref.watch(agentInstallsProvider)[_id];
+    final installing = progress != null;
+    final (tone, state) = agentBackendStatus(l10n, backend, installing: installing);
     final keyHint = agentApiKeyHint(l10n, _id);
+    final current = ref.watch(agentBackendChoiceProvider) == _id;
+    final canInstall = _installable.contains(_id) || backend.installVersion != null;
     const gap = SizedBox(height: 24);
 
     return AppPage(
@@ -181,55 +166,85 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
             ),
           ],
         ),
+        trailing: !backend.installed
+            ? null
+            : current
+            ? BotTag(l10n.agentsInUse)
+            : FilledButton.tonal(
+                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => unawaited(_use(context, ref, backend)),
+                child: Text(l10n.agentsUse),
+              ),
       ),
       slivers: [
         SliverList.list(
           children: [
-            ListPageCard(
-              title: l10n.agentSettingsSignInGroup,
-              children: [
-                ListPageRow(
-                  icon: AppIcons.account,
-                  title: l10n.agentSettingsSignIn,
-                  subtitle: signIn.text,
-                  trailing: ProviderDot(signIn.tone),
-                  chevron: true,
-                  onTap: () => _push(AgentSignInPage.route(_id)),
-                ),
-                if (agentTakesKeys(_id))
-                  ListPageRow(
-                    icon: AppIcons.apiKey,
-                    title: l10n.agentSettingsApi,
-                    subtitle: keys == null || keys.keys.isEmpty
-                        ? keyHint
-                        : l10n.agentSettingsKeysSaved(keys.keys.length),
-                    onTap: () => _push(AgentApiKeysPage.route(_id)),
+            if (!backend.installed) ...[
+              // Nothing else applies until it is on the Host.
+              if (canInstall)
+                ListPageCard(
+                  children: [
+                    ListPageRow(
+                      icon: AppIcons.download,
+                      title: installing ? state : l10n.agentSettingsInstall,
+                      subtitle: installing && progress.isNotEmpty ? progress : l10n.agentsInstallHint(backend.label),
+                      trailing: installing ? const AgentRowSpinner() : null,
+                      chevron: false,
+                      onTap: installing ? null : () => unawaited(installAgentWithNotice(context, ref, backend)),
+                    ),
+                  ],
+                )
+              else ...[
+                FeatureNote(l10n.agentBackendHowToInstall(backend.label)),
+                if (backend.hint case final hint? when hint.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: AgentCommandBox(command: hint),
                   ),
               ],
-            ),
-            gap,
-            _NewChatDefaults(backendId: _id, label: backend.label),
-            AgentInventoryCard(backendId: _id),
-            ListPageCard(
-              children: [
-                ListPageRow(icon: AppIcons.info, title: l10n.commonVersion, value: backend.version ?? '—'),
-                // Only a missing or too-old agent: installing pins DSH Go's version, which
-                // would take a newer one the host already has back down.
-                if (_installable.contains(_id) && (_installing || !backend.installed || backend.stale))
+            ] else ...[
+              ListPageCard(
+                title: l10n.agentSettingsSignInGroup,
+                children: [
                   ListPageRow(
-                    icon: AppIcons.refresh,
-                    title: _installing
-                        ? l10n.agentSettingsUpdating
-                        : backend.installed
-                        ? l10n.agentSettingsUpdate
-                        : l10n.agentSettingsInstall,
-                    subtitle: _progress ?? l10n.agentSettingsUpdateHint,
-                    trailing: _installing ? const AgentRowSpinner() : null,
-                    chevron: false,
-                    onTap: _installing ? null : () => unawaited(_install(backend)),
+                    icon: AppIcons.account,
+                    title: l10n.agentSettingsSignIn,
+                    subtitle: signIn.text,
+                    trailing: ProviderDot(signIn.tone),
+                    chevron: true,
+                    onTap: () => push(AgentSignInPage.route(_id)),
                   ),
-              ],
-            ),
+                  if (agentTakesKeys(_id))
+                    ListPageRow(
+                      icon: AppIcons.apiKey,
+                      title: l10n.agentSettingsApi,
+                      subtitle: keys == null || keys.keys.isEmpty
+                          ? keyHint
+                          : l10n.agentSettingsKeysSaved(keys.keys.length),
+                      onTap: () => push(AgentApiKeysPage.route(_id)),
+                    ),
+                ],
+              ),
+              gap,
+              _NewChatDefaults(backendId: _id, label: backend.label),
+              AgentInventoryCard(backendId: _id),
+              ListPageCard(
+                children: [
+                  ListPageRow(icon: AppIcons.info, title: l10n.commonVersion, value: backend.version ?? '—'),
+                  // Only a missing or too-old agent: installing pins DSH Go's version, which
+                  // would take a newer one the host already has back down.
+                  if (_installable.contains(_id) && (installing || backend.stale))
+                    ListPageRow(
+                      icon: AppIcons.refresh,
+                      title: installing ? l10n.agentSettingsUpdating : l10n.agentSettingsUpdate,
+                      subtitle: installing && progress.isNotEmpty ? progress : l10n.agentSettingsUpdateHint,
+                      trailing: installing ? const AgentRowSpinner() : null,
+                      chevron: false,
+                      onTap: installing ? null : () => unawaited(installAgentWithNotice(context, ref, backend)),
+                    ),
+                ],
+              ),
+            ],
             if (_id.startsWith('acp:custom-')) ...[
               gap,
               ListPageCard(
@@ -238,7 +253,7 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
                     icon: AppIcons.configure,
                     title: l10n.agentCustomTitle,
                     subtitle: l10n.agentCustomEntryHint,
-                    onTap: () => _push(AgentCustomAgentsPage.route()),
+                    onTap: () => push(AgentCustomAgentsPage.route()),
                   ),
                 ],
               ),
@@ -315,7 +330,9 @@ class _NewChatDefaults extends ConsumerWidget {
                 ListPageRow(
                   icon: AppIcons.model,
                   iconColor: DshColors.of(context).textTertiary,
-                  title: l10n.agentSettingsDefaultsUnknown,
+                  title: defaults.modes.isEmpty
+                      ? l10n.agentSettingsDefaultsUnknown
+                      : l10n.agentSettingsDefaultsUnknownModels,
                   subtitle: l10n.agentSettingsDefaultsLater,
                 ),
               if (defaults.models.isNotEmpty)

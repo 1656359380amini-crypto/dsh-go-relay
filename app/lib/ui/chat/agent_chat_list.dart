@@ -3,18 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/agent_backend_state.dart';
 import '../../state/chat_state.dart' show CommandNotice, PendingPrompt, SendMode;
 import '../../state/settings_state.dart';
 import '../common/bleed.dart';
+import '../features/feature_format.dart' show formatWhen;
 import '../theme/theme.dart';
 import 'agent/agent_cards.dart';
 import 'agent/agent_images.dart';
-import 'chat_list.dart' show ChatRowList;
+import 'chat_list.dart' show ChatRowList, StatusBarTop, replyStampOf;
 import 'chat_rows.dart';
 import 'widgets/approval_card.dart';
 import 'widgets/assistant_message.dart';
+import 'widgets/attachments.dart' show HeldPicture, SentAttachments;
 import 'widgets/change_card.dart';
 import 'widgets/command_row.dart';
+import 'widgets/message_stamp.dart';
 import 'widgets/notice_row.dart';
 import 'widgets/question_card.dart';
 import 'widgets/tool_row.dart';
@@ -41,6 +45,9 @@ class AgentChatList extends ConsumerStatefulWidget {
     this.onAnswer,
     this.onDismissQuestion,
     this.onOpenSubagent,
+    this.onQuote,
+    this.onOpenTurn,
+    this.toTop,
     this.readOnly = false,
     this.scrollable = true,
     this.topPadding = 0,
@@ -62,6 +69,16 @@ class AgentChatList extends ConsumerStatefulWidget {
   final QuestionResponder? onAnswer;
   final Future<void> Function(UserQuestionRequest request)? onDismissQuestion;
   final SubagentOpener? onOpenSubagent;
+
+  /// 「引用」 on a message: the passage above the composer, as DSH's.
+  final ValueChanged<String>? onQuote;
+
+  /// A turn's footnote tapped: where the turn's steps are (DSH opens its
+  /// trajectory there).
+  final VoidCallback? onOpenTurn;
+
+  /// As [ChatList.toTop].
+  final StatusBarTop? toTop;
 
   /// A subagent's lane: nothing to answer from here.
   final bool readOnly;
@@ -107,6 +124,17 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
   _made;
 
   Future<void> _noRespond(ApprovalRequest _, ApprovalDecision _) async {}
+
+  /// The one message whose time line shows (a tap on it), as DSH's.
+  final _stamp = ValueNotifier<String?>(null);
+
+  void _toggleStamp(String id) => _stamp.value = _stamp.value == id ? null : id;
+
+  @override
+  void dispose() {
+    _stamp.dispose();
+    super.dispose();
+  }
 
   List<CommandNotice> _commands() {
     final transcript = widget.transcript;
@@ -234,58 +262,88 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
       topInset: widget.topPadding,
       bottomInset: widget.bottomPadding,
       scrolledUnder: widget.scrolledUnder,
+      toTop: widget.toTop,
     );
   }
 
+  /// A sent message's pictures, right-aligned above its bubble as DSH's.
+  Widget? _sentPictures(String key) {
+    final images = widget.transcript?.imagesOf(key) ?? const [];
+    if (images.isEmpty) return null;
+    final session = ref.read(agentChatProvider).session?.key ?? '';
+    return SentAttachments.held(<HeldPicture>[
+      for (final image in images)
+        (
+          tag: 'agent-img-$session-${image.id}',
+          name: image.name,
+          width: image.width,
+          height: image.height,
+          watch: (ref) => ref.watch(agentImageProvider((session, image.id))),
+          read: (container) => container.read(agentImageProvider((session, image.id)).future),
+        ),
+    ]);
+  }
+
   /// [child] with the pictures of row [key] under it, in the same column
-  /// before they come as after: a call whose result brings pictures, or a
-  /// sent bubble echoed with them, keeps its state (open, easing into place).
-  Widget _withImages(Widget child, String key, {bool end = false}) {
+  /// before they come as after: a call whose result brings pictures keeps
+  /// its state (open, easing into place).
+  Widget _withImages(Widget child, String key) {
     final images = widget.transcript?.imagesOf(key) ?? const [];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         child,
-        if (images.isNotEmpty) ...[const SizedBox(height: 8), AgentImageStrip(images: images, alignEnd: end)],
+        if (images.isNotEmpty) ...[const SizedBox(height: 8), AgentImageStrip(images: images)],
       ],
+    );
+  }
+
+  Widget _reply(AssistantChatItem item, {required bool showActions, TurnTrace? footnote}) {
+    final stamp = replyStampOf(item);
+    return AssistantMessage(
+      // A reply that has not begun ([_shown]): mounted with nothing to
+      // show, so it reveals its first words, and no dots in between.
+      item: item.streaming && item.text.trim().isEmpty && item.reasoning.trim().isEmpty
+          ? AssistantChatItem(id: item.id, rowKey: item.rowKey, text: '', reasoning: '')
+          : item,
+      showActions: showActions,
+      onQuote: widget.readOnly ? null : widget.onQuote,
+      footnote: footnote == null ? null : TurnFootnote(trace: footnote, onTap: widget.onOpenTurn),
+      onTap: stamp == null ? null : () => _toggleStamp(item.key),
+      stamp: stamp == null ? null : MessageStampLine(id: item.key, open: _stamp, label: stamp),
     );
   }
 
   Widget _row(ChatRow row) {
     final respond = widget.readOnly ? _noRespond : (widget.onRespond ?? _noRespond);
     return switch (row) {
-      UserRow(:final item) => _withImages(UserBubble(text: item.text), 'u${item.seq}', end: true),
-      // The same column as the bubble it becomes once the agent has it.
-      PendingRow(:final prompt) => _withImages(
-        UserBubble(
-          text: prompt.text,
-          pendingLabel: switch (prompt.mode) {
-            SendMode.steer => context.l10n.agentSendSteer,
-            SendMode.queue => context.l10n.agentQueued,
-            _ => context.l10n.chatSending,
-          },
-        ),
-        'p${prompt.requestId}',
-        end: true,
+      UserRow(:final item, :final key) => UserBubble(
+        text: item.text,
+        attachments: _sentPictures('u${item.seq}'),
+        onQuote: widget.readOnly ? null : widget.onQuote,
+        onTap: () => _toggleStamp(key),
+        stamp: MessageStampLine(id: key, open: _stamp, label: () => formatWhen(item.time), end: true),
+      ),
+      // The same bubble the agent echoes, its pictures from this phone until then.
+      PendingRow(:final prompt) => UserBubble(
+        text: prompt.text,
+        attachments: prompt.attachments.isEmpty ? null : SentAttachments.pending(prompt.attachments),
+        pendingLabel: switch (prompt.mode) {
+          SendMode.steer => context.l10n.agentSendSteer,
+          SendMode.queue => context.l10n.agentQueued,
+          _ => context.l10n.chatSending,
+        },
       ),
       AssistantRow(:final item, :final showActions, :final footnote) => _withImages(
-        AssistantMessage(
-          // A reply that has not begun ([_shown]): mounted with nothing to
-          // show, so it reveals its first words, and no dots in between.
-          item: item.streaming && item.text.trim().isEmpty && item.reasoning.trim().isEmpty
-              ? AssistantChatItem(id: item.id, rowKey: item.rowKey, text: '', reasoning: '')
-              : item,
-          showActions: showActions,
-          footnote: footnote == null ? null : TurnFootnote(trace: footnote),
-        ),
+        _reply(item, showActions: showActions, footnote: footnote),
         item.rowKey ?? item.id,
       ),
       TurnFootnoteRow(:final trace) => Bleed(
         horizontal: 8,
         child: Align(
           alignment: Alignment.centerLeft,
-          child: TurnFootnote(trace: trace),
+          child: TurnFootnote(trace: trace, onTap: widget.onOpenTurn),
         ),
       ),
       ToolCallRow(:final item, :final card) => _withImages(

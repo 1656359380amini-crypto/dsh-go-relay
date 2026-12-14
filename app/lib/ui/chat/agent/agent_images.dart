@@ -21,10 +21,9 @@ final agentImageProvider = FutureProvider.autoDispose.family<Uint8List?, (String
 
 /// A row of an agent message's pictures; a tap opens the app's viewer.
 class AgentImageStrip extends ConsumerWidget {
-  const AgentImageStrip({super.key, required this.images, this.alignEnd = false});
+  const AgentImageStrip({super.key, required this.images});
 
   final List<AgentImage> images;
-  final bool alignEnd;
 
   static const _height = 132.0;
 
@@ -35,7 +34,6 @@ class AgentImageStrip extends ConsumerWidget {
       height: _height,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        reverse: alignEnd,
         itemCount: images.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) =>

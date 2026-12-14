@@ -110,5 +110,25 @@
     }
   },
   "agentApiKeysLoadFailed": "Couldn't read the saved keys",
-  "agentApiKeysUnsupported": "This host doesn't take API keys yet. Update DSH Go there and try again."
+  "agentApiKeysUnsupported": "This host doesn't take API keys yet. Update DSH Go there and try again.",
+  "agentsTitle": "Agents",
+  "agentsReady": "{count, plural, one{1 ready} other{{count} ready}}",
+  "agentsInUse": "In use",
+  "agentsUse": "Chat with it",
+  "agentsNote": "Coding agents run on this host, each on its own account or API key.",
+  "agentsManage": "Manage agents",
+  "agentsManageHint": "Install, sign in, API keys and defaults",
+  "agentsInstallHint": "Install {name} on this host",
+  "agentSignInClaude": "Sign in with a Claude account",
+  "agentSignInCode": "Authorization code",
+  "agentSignInSwitchPaste": "Sign in to another account in the browser",
+  "agentModeAcceptEdits": "Accept edits",
+  "agentModePlan": "Plan mode",
+  "agentModeBypass": "Bypass permissions",
+  "agentModeReadOnly": "Read only",
+  "agentModeAuto": "Auto",
+  "agentModeFullAccess": "Full access",
+  "agentControlModeAgyDefault": "Edits files on its own; asks before running commands",
+  "agentControlModeAgyAuto": "Does most things on its own; still asks before what can't be undone",
+  "agentSettingsDefaultsUnknownModels": "Model and thinking depth"
 }
