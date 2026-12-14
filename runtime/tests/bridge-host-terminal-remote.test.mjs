@@ -23,7 +23,7 @@ async function fixture(t, { maxBufferedBytes = 4096 } = {}) {
   const terminal = new BrowserTerminal({ pid: 41, output, done: done.promise,
     async write(data) { writes.push(['write', data]); entered.resolve(); await released.promise; },
     async resize(cols, rows) { writes.push(['resize', cols, rows]); },
-    async terminate() { terminated = true; output.end(); done.resolve({ code: 0 }); },
+    async terminate() { terminated = true; output.end(); done.resolve({ exitCode: 0, signal: null }); },
   }, info, configuration.scrollback, maxBufferedBytes);
   const manager = {
     configuration, list: () => [terminal.info],
