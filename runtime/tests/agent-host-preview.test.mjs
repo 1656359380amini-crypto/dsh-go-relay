@@ -45,7 +45,7 @@ for (const implementation of implementations) {
     const page = { events: [
       { type: 'user.message', id: 'u1', anchor: 'u1', source: 'user', text: 'hello', blocks: [], seq: 4, time: 1 },
       { type: 'assistant.message', attemptId: 'a1', seq: 5, blocks: [{ type: 'text', text: 'hello back' }], canonical: true },
-    ], hasOlder: true };
+    ], hasEarlier: true };
     const f = fixture(t, implementation, { preview: async () => page });
     assert.deepEqual(await f.request({ limit: 2 }), { ok: true, result: page });
     assert.deepEqual(f.calls, [['preview', 'saved', { limit: 2 }]]);
@@ -59,8 +59,14 @@ for (const implementation of implementations) {
     assert.deepEqual(f.calls, []);
   });
 
+  test(`${name}: an unavailable preview stays distinct from empty history`, async t => {
+    const f = fixture(t, implementation, { preview: async () => undefined });
+    assert.deepEqual(await f.request(), { ok: true, result: { events: null } });
+    assert.deepEqual(f.calls, [['preview', 'saved', undefined]]);
+  });
+
   test(`${name}: malformed preview requests never reach the catalog`, async t => {
-    const f = fixture(t, implementation, { preview: async () => ({ events: [], hasOlder: false }) });
+    const f = fixture(t, implementation, { preview: async () => ({ events: [], hasEarlier: false }) });
     for (const message of [{ backend: '' }, { sessionId: '' }, { sessionId: 2 }, { limit: 0 }, { limit: 1.5 }, { limit: '2' }, { limit: null }]) {
       assert.equal((await f.request(message)).error?.code, 'bad-request');
     }
@@ -69,7 +75,7 @@ for (const implementation of implementations) {
 
   test(`${name}: disposal waits for a pending preview before shared cleanup`, async t => {
     const entered = Promise.withResolvers(), released = Promise.withResolvers();
-    const page = { events: [], hasOlder: false };
+    const page = { events: [], hasEarlier: false };
     const f = fixture(t, implementation, { preview: async () => { entered.resolve(); await released.promise; return page; } });
     const request = f.request();
     try {
@@ -87,7 +93,7 @@ for (const implementation of implementations) {
   });
 
   test(`${name}: a preview awaiting cold load cannot read after disposal starts`, async t => {
-    const f = fixture(t, implementation, { preview: async () => ({ events: [], hasOlder: false }), holdLoad: true });
+    const f = fixture(t, implementation, { preview: async () => ({ events: [], hasEarlier: false }), holdLoad: true });
     const request = f.request();
     try {
       await Promise.race([f.loading.promise, request.then(result => assert.fail(`preview returned before load: ${JSON.stringify(result)}`))]);
