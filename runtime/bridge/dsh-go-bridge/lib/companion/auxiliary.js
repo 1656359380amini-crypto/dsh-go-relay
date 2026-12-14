@@ -272,9 +272,12 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
     // Agent rounds have independent captured requests. Never evict a live
     // request (or its cancellation handle) to make room for another one.
     if (receipts.size === MAX_RECEIPTS) {
-      const finished = [...receipts].find(([, record]) => record.finished);
+      let finished;
+      for (const record of receipts.values()) {
+        if (record.finished) { finished = record; break; }
+      }
       if (!finished) throw failure(409, 'busy', 'Companion model requests are still active');
-      receipts.delete(finished[0]);
+      receipts.delete(finished.requestId);
     }
     const controller = new AbortController();
     const record = { requestId: body.requestId, sessionId: body.sessionId, provider: body.provider, model: body.model, controller,
