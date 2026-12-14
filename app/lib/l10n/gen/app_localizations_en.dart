@@ -1983,7 +1983,7 @@ class L10nEn extends L10n {
 
   @override
   String agentBackendPlaceholder(String name) {
-    return 'Message $name';
+    return 'Message $name…';
   }
 
   @override
@@ -2814,6 +2814,10 @@ class L10nEn extends L10n {
 
   @override
   String get agentSettingsDefaultsUnknownModels => 'Model and thinking depth';
+
+  @override
+  String get agentsAfterInstall =>
+      'Once installed: sign in, set up API keys, and choose the model and permissions new chats start with here.';
 
   @override
   String get agentSlashGroupApp => 'App';

@@ -202,6 +202,7 @@ class AgentSettingsPage extends ConsumerWidget {
                     child: AgentCommandBox(command: hint),
                   ),
               ],
+              FeatureNote(l10n.agentsAfterInstall),
             ] else ...[
               ListPageCard(
                 title: l10n.agentSettingsSignInGroup,

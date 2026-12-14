@@ -53,7 +53,7 @@
     }
   },
   "agentBackendRunning": "Running",
-  "agentBackendPlaceholder": "Message {name}",
+  "agentBackendPlaceholder": "Message {name}…",
   "@agentBackendPlaceholder": {
     "placeholders": {
       "name": {

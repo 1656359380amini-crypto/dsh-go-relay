@@ -54,8 +54,6 @@ List<SlashCommand> agentSlashCommands(L10n l10n, AgentChatView view, {required S
   };
   final own = [
     'new',
-    // Claude's word for a new chat.
-    if (view.backendId == 'claude') 'clear',
     if (caps.canSwitchModel || caps.efforts.isNotEmpty) 'model',
     if (caps.modes.isNotEmpty) mode,
     if (caps.context || caps.compact || transcript.contextMax != null || transcript.rateLimits.isNotEmpty) 'context',

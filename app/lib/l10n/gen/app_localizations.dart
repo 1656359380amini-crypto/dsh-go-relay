@@ -3593,7 +3593,7 @@ abstract class L10n {
   /// No description provided for @agentBackendPlaceholder.
   ///
   /// In zh, this message translates to:
-  /// **'发给 {name}'**
+  /// **'给 {name} 发消息…'**
   String agentBackendPlaceholder(String name);
 
   /// No description provided for @agentBackendEmptyHint.
@@ -5041,6 +5041,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'模型和思考深度'**
   String get agentSettingsDefaultsUnknownModels;
+
+  /// No description provided for @agentsAfterInstall.
+  ///
+  /// In zh, this message translates to:
+  /// **'装好以后，在这里登录、配置 API Key，并设置新对话用的模型和权限。'**
+  String get agentsAfterInstall;
 
   /// No description provided for @agentSlashGroupApp.
   ///

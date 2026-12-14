@@ -130,5 +130,6 @@
   "agentModeFullAccess": "Full access",
   "agentControlModeAgyDefault": "Edits files on its own; asks before running commands",
   "agentControlModeAgyAuto": "Does most things on its own; still asks before what can't be undone",
-  "agentSettingsDefaultsUnknownModels": "Model and thinking depth"
+  "agentSettingsDefaultsUnknownModels": "Model and thinking depth",
+  "agentsAfterInstall": "Once installed: sign in, set up API keys, and choose the model and permissions new chats start with here."
 }

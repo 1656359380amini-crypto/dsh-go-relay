@@ -1904,7 +1904,7 @@ class L10nZh extends L10n {
 
   @override
   String agentBackendPlaceholder(String name) {
-    return '发给 $name';
+    return '给 $name 发消息…';
   }
 
   @override
@@ -2717,6 +2717,9 @@ class L10nZh extends L10n {
 
   @override
   String get agentSettingsDefaultsUnknownModels => '模型和思考深度';
+
+  @override
+  String get agentsAfterInstall => '装好以后，在这里登录、配置 API Key，并设置新对话用的模型和权限。';
 
   @override
   String get agentSlashGroupApp => 'App';

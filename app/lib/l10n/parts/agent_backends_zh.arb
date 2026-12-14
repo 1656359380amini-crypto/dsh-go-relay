@@ -53,7 +53,7 @@
     }
   },
   "agentBackendRunning": "运行中",
-  "agentBackendPlaceholder": "发给 {name}",
+  "agentBackendPlaceholder": "给 {name} 发消息…",
   "@agentBackendPlaceholder": {
     "placeholders": {
       "name": {

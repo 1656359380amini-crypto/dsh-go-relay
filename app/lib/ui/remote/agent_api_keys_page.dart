@@ -247,7 +247,11 @@ class _KeyRow extends StatelessWidget {
       child: ListPageRow(
         leading: Monogram(apiKey.name),
         title: apiKey.name,
-        subtitle: ['API Key${apiKey.keyTail == null ? '' : ' …${apiKey.keyTail}'}', ?apiKey.model].join(' · '),
+        // The model without its context-window tag (「[1m]」), which only crowds the line.
+        subtitle: [
+          'API Key${apiKey.keyTail == null ? '' : ' …${apiKey.keyTail}'}',
+          ?apiKey.model?.replaceFirst(RegExp(r'\[[^\]]*\]$'), ''),
+        ].join(' · '),
         chevron: false,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,

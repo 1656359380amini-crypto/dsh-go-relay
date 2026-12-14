@@ -1135,7 +1135,7 @@
     }
   },
   "agentBackendRunning": "运行中",
-  "agentBackendPlaceholder": "发给 {name}",
+  "agentBackendPlaceholder": "给 {name} 发消息…",
   "@agentBackendPlaceholder": {
     "placeholders": {
       "name": {
@@ -1687,6 +1687,7 @@
   "agentControlModeAgyDefault": "改文件直接做，跑命令前先问你",
   "agentControlModeAgyAuto": "大多数操作直接做，不可逆的仍会问你",
   "agentSettingsDefaultsUnknownModels": "模型和思考深度",
+  "agentsAfterInstall": "装好以后，在这里登录、配置 API Key，并设置新对话用的模型和权限。",
   "agentSlashGroupApp": "App",
   "agentSlashModelHint": "换模型和思考深度",
   "agentSlashDetailsLabel": "详情",

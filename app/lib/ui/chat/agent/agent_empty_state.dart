@@ -5,7 +5,7 @@
 //                   ✳              ← the agent's mark, bare, where the whale tail stands
 //              Claude Agent
 //         由 Claude 驱动的编程 Agent    ← 「正在启动…」 while it starts
-//          ( ▢ 在「dsh-app」中 ⌄ )
+//          ⛨ 默认 ⌄  ▢ dsh-app ⌄      ← DSH's options row: the permission mode, the folder
 //
 //   ┌ ▣ 讲讲这个项目 ┐ ┌ ▣ 找个 bug 修掉 ┐
 //   └ 结构、入口和运行 ┘ └ 复现、修好再验证 ┘
@@ -24,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../state/agent_backend_state.dart';
+import '../../../state/agent_settings_state.dart';
 import '../../../state/session_search.dart' show folderLabel;
 import '../../../state/settings_state.dart';
 import '../../../state/workspaces_state.dart' show selectedWorkspaceProvider, workspaceTitle;
@@ -34,6 +35,7 @@ import '../../workspace/workspaces_page.dart';
 import '../empty_actions.dart';
 import '../empty_state.dart';
 import 'agent_mark.dart';
+import 'agent_mode_sheet.dart' show showAgentModeSheet;
 
 /// What the agent is, in a few words; null says nothing (a custom agent).
 String? agentIntro(L10n l10n, String backendId) => switch (backendId) {
@@ -115,6 +117,44 @@ class AgentEmptyState extends ConsumerWidget {
     final folder = workspace != null
         ? workspaceTitle(workspace)
         : folderLabel(ref.watch(agentNewChatCwdProvider)) ?? l10n.viewEmptyHostDefaultDirectory;
+    // What the chat will start on, where DSH's new chat has its preset and
+    // permissions: light items in one line.
+    final controls = ref.watch(agentChatControlsProvider).view;
+    final modes = controls.capabilities.modes;
+    final mode = modes.where((m) => m.id == controls.mode).firstOrNull?.label ?? l10n.commonDefault;
+    void pickFolder() => showWorkspaceSheet(
+      context,
+      onManage: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage())),
+    );
+    final options = Wrap(
+      alignment: DshThemeStyle.of(context).emptyState.layout == ThemeEmptyLayout.editorial
+          ? WrapAlignment.start
+          : WrapAlignment.center,
+      spacing: 2,
+      children: [
+        if (modes.isNotEmpty)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 190),
+            child: SetupItem(
+              icon: AppIcons.permissions,
+              label: mode,
+              semanticsLabel: l10n.agentControlModeSemantics(mode),
+              onTapHint: l10n.viewNewChatChange,
+              onTap: () => showAgentModeSheet(context),
+            ),
+          ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 190),
+          child: SetupItem(
+            icon: AppIcons.folder,
+            label: folder,
+            semanticsLabel: l10n.viewEmptyWorkspace(folder),
+            onTapHint: l10n.viewEmptySwitchWorkspace,
+            onTap: pickFolder,
+          ),
+        ),
+      ],
+    );
     return Align(
       alignment: const Alignment(0, -0.25),
       child: SingleChildScrollView(
@@ -124,11 +164,7 @@ class AgentEmptyState extends ConsumerWidget {
           hero: _HeroMark(id: backendId, label: label, size: compact ? 34 : 44),
           title: label,
           subtitle: opening ? l10n.agentWelcomeStarting : agentIntro(l10n, backendId) ?? '',
-          workspace: folder,
-          onWorkspace: () => showWorkspaceSheet(
-            context,
-            onManage: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage())),
-          ),
+          options: options,
           suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions)) ? suggestions(l10n) : const [],
           tips: tips(l10n, backendId),
           onSuggestion: (suggestion) => onSuggestion(suggestion.prompt),
