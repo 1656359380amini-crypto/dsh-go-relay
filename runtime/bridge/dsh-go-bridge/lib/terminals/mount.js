@@ -20,13 +20,14 @@ function configuration(ctx) {
 }
 
 export function mountHostTerminals(ctx) {
+  const closedIds = new Set();
   let current, previous, disposed = false;
   const onError = error => ctx.logger.error('Host terminal operation failed', error);
   const available = () => !disposed && current?.active === true &&
     current.ctx.get('subprocess').capabilities?.pty !== false && configuration(current.ctx) !== undefined;
   const getManager = () => {
     if (!available()) throw Object.assign(new Error('Host terminals are unavailable'), {
-      code: 'terminal/unavailable', isDSHRemoteError: true,
+      code: 'terminal/unavailable', details: {}, isDSHRemoteError: true,
     });
     return current.manager;
   };
@@ -50,7 +51,7 @@ export function mountHostTerminals(ctx) {
       if (scope.get('subprocess').capabilities?.pty === false) return;
       binding.manager = createHostTerminalManager({
         subprocess: scope.get('subprocess'), fs: scope.get('fs'), workingDirectory: scope.get('workingDirectory'),
-        config: () => configuration(scope), onError,
+        config: () => configuration(scope), closedIds, onError,
       });
       previous = binding.manager;
       current = binding;

@@ -44,7 +44,7 @@
 
 桥的 `hostTerminal/*` 创建由 Host 持有的临时终端，不创建 DSH 会话或激活 Agent。客户端选择 `{host:true}` 时使用这个命名空间；已有 `{session:...}` 目标继续使用引擎的 `terminal/*`。目标选择不作为额外 wire 字段发送。所有端点使用当前 Gateway invocation 的 live owner 身份，创建、输入和调整尺寸都不自动重发。
 
-HTTP 客户端读取既有 `/dsh-go/v1/capabilities` 字符串数组中的 `host-terminal`。Relay 使用 unary `hostTerminal/capabilities`，因为它的端点 allowlist 只表示本地可路由，不能代替桥的动态能力。未就绪返回 `{"hostTerminal":false}`；旧 Host 未放行端点时按载体的 unavailable 错误处理。独立 agent-host 不加载这个服务，公开声明 `pty:false` 的 OHOS provider 也不报能力。能力成立仍不保证具体目录、shell 或 native PTY 装载成功，创建时的 I/O 错误照常返回。
+HTTP 客户端读取既有 `/dsh-go/v1/capabilities` 字符串数组中的 `host-terminal`。Relay 使用 unary `hostTerminal/capabilities`，因为它的端点 allowlist 只表示本地可路由，不能代替桥的动态能力。未就绪返回 `{"hostTerminal":false}`；旧 Host 未放行端点的 `METHOD_NOT_ALLOWED` / `gateway/invocation-unavailable` 表示不支持，网络与授权失败保持各自错误。独立 agent-host 不加载这个服务，公开声明 `pty:false` 的 OHOS provider 也不报能力。能力成立仍不保证具体目录、shell 或 native PTY 装载成功，创建时的 I/O 错误照常返回。
 
 下表是 Gateway 的 JSON args，沿用对应 `terminal/*` 的参数形状并移除会话参数；只有 create 包在 `request` 内。环境响应中的数值仅为示例，客户端使用实际返回值。
 
@@ -78,7 +78,7 @@ HTTP 客户端读取既有 `/dsh-go/v1/capabilities` 字符串数组中的 `host
 }
 ```
 
-create 在终端分配完成后返回。`cwd` 由主机公开 fs 接口解析、确认是现存目录，再将 `processPath` 原样交给 PTY；省略时采用 workingDirectory 的默认目录。不存在或不是目录为 `bad-request`，不分配 PTY。请求不接受自定义环境变量。
+create 在终端分配完成后返回。`cwd` 由主机公开 fs 接口解析、确认是现存目录，再将 `processPath` 原样交给 PTY；省略时采用 workingDirectory 的默认目录。不存在或不是目录为 `bad-request`，不分配 PTY。接口不提供自定义环境变量覆盖，额外的 env 字段不传给 spawn。
 
 `initialInput` 只接受单行；含 `\r` 或 `\n` 返回 `bad-request`，不裁剪。首批非空输出应用到屏幕后，才原样尝试写入一次，不补换行；终端一直无输出时一直不投送，也不加超时补投。创建回执不表示预填已经写完。预填一旦开始尝试，失败、重连、attach 和同 id 的 create 都不会重投。已开始的预填与之后的人工输入按序写入，首输出尚未发生时仍可人工输入。失败前尚未分配终端的同 id 请求可在目录或容量恢复后再试；已关闭的 id 在该 Host 生命周期内不能复用。
 
@@ -100,7 +100,7 @@ create 在终端分配完成后返回。`cwd` 由主机公开 fs 接口解析、
 }
 ```
 
-后续输出示例为 `{"type":"output","sequence":1,"data":"$ "}`。最新 follow 获得输入控制，旧观察者继续收输出；失去控制或进程结束时，write/resize 返回 `terminal/control-unavailable`，details.reason 为 `read-only` 或 `not-running`。服务为每个 attachment 按接纳顺序编号，将 write/resize 交给同一个终端输入迭代器，并等待真实 ack；ack 在桥内结算，不再作为 follow 帧转发。客户端的既有 follow 适配层以调用成功产生本地 ack。
+后续输出示例为 `{"type":"output","sequence":1,"data":"$ "}`。最新 follow 获得输入控制，旧观察者继续收输出；失去控制或进程结束时，write/resize 返回 `terminal/control-unavailable`，details.reason 为 `read-only` 或 `not-running`。服务为每个 attachment 按接纳顺序编号，将 write/resize 交给同一个终端输入迭代器，并等待真实 ack；ack 在桥内结算，不再作为 follow 帧转发。客户端接入 Host 目标时，需要将既有 follow 适配层的端点切换为 `hostTerminal/*`，继续以调用成功产生本地 ack；本节不表示旧版 App 已实现该目标选择。
 
 连接断开仅结束对应观察流和未结算的输入等待，主机终端继续存在。write/resize 没有跨调用幂等键；回执丢失不能证明输入未执行。客户端必须结束旧 attachment，重新 follow 恢复屏幕，不能自动重放输入。新的 attachmentId 也不会重新创建 shell 或投送 initialInput。
 
