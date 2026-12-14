@@ -90,6 +90,9 @@ export class AgentHub {
   constructor({ dataRoot, logger, appVersion, maxLive, idleMs, load, mcpServers } = {}) {
     // Native phone launchers set these paths; an observer's platform cannot identify this host.
     this.#phone = Boolean(process.env.DSH_GO_RUNTIME_ROOT?.trim() || process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR?.trim());
+    // The phone runtime is PRoot's pretend root inside the app's own sandbox. Claude Code
+    // refuses its bypass mode to root unless it is told it runs in one.
+    if (this.#phone && process.getuid?.() === 0) process.env.IS_SANDBOX ??= '1';
     this.#dataRoot = dataRoot;
     this.#custom = new CustomAcpAgents(dataRoot);
     this.#logger = logger;
