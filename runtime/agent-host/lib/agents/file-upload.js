@@ -17,7 +17,7 @@ function fileName(name) {
 export class FileUploads {
   #root;
   #dir;
-  #unfinished = new Map(); // upload id -> { id, name, file }
+  #unfinished = new Map(); // upload id -> { id, name, file, ended? }
 
   constructor(cwd) {
     this.#root = join(cwd, '.dsh-go');
@@ -27,7 +27,7 @@ export class FileUploads {
   /** One chunk of base64 `data`. With `more` the reply names the upload to go on with; without, the file's path. */
   put({ name, data, upload, more }) {
     let part = this.#unfinished.get(upload);
-    if (upload !== undefined && !part) throw new AgentError('not-found', 'this upload is not in progress');
+    if (upload !== undefined && (!part || part.ended)) throw new AgentError('not-found', 'this upload is not in progress');
     if (!part) {
       const id = randomUUID();
       part = { id, name: fileName(name), file: join(this.#dir, `.${id}.part`) };
@@ -38,9 +38,12 @@ export class FileUploads {
     }
     appendFileSync(part.file, Buffer.from(data, 'base64'), { mode: 0o600 });
     if (more) return { upload: part.id };
-    this.#unfinished.delete(part.id);
+    // The final bytes are appended: retain cleanup ownership if publication
+    // fails, but never let another chunk append them again.
+    part.ended = true;
     const path = this.#free(part.name);
     renameSync(part.file, path);
+    this.#unfinished.delete(part.id);
     return { path };
   }
 
