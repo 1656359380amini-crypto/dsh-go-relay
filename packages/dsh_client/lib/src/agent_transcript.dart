@@ -666,7 +666,8 @@ class AgentTranscript {
         reasoning: replace ? join('reasoning') : previous.reasoning,
         interrupted: event['interrupted'] == true,
         usage: usage,
-        model: model,
+        // A message that names no model (ACP) was written by the session's.
+        model: model ?? this.model,
       ),
     );
     final images = [for (final image in asListOrEmpty(event['images'])) ?AgentImage.fromJson(image)];

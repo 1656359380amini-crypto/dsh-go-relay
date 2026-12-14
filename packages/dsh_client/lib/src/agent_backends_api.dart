@@ -18,6 +18,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'carrier.dart';
 import 'connection.dart';
@@ -631,6 +633,27 @@ class AgentChannel {
 
   Future<void> saveInstructionFile(String key, String path, String text) =>
       request('instruction-file-save', {'key': key, 'path': path, 'text': text});
+
+  /// Puts a file into the session's folder on the Host (its `.dsh-go/uploads`)
+  /// and returns its path there, for the agent to read. Sent in chunks a
+  /// channel frame carries; the Host takes 20 MB at most (`too-large`).
+  Future<String> putFile(String key, String name, Uint8List bytes) async {
+    const chunk = 2 * 1024 * 1024;
+    String? upload;
+    for (var at = 0; ; at += chunk) {
+      final end = math.min(at + chunk, bytes.length);
+      final more = end < bytes.length;
+      final reply = asMapOrEmpty(await request('put-file', {
+        'key': key,
+        'name': name,
+        'data': base64Encode(Uint8List.sublistView(bytes, at, end)),
+        'upload': ?upload,
+        if (more) 'more': true,
+      }));
+      if (!more) return asString(reply['path']) ?? '';
+      upload = asString(reply['upload']);
+    }
+  }
 
   Future<List<AgentCommand>> commands(String key) async => asListOrEmpty(
     asMapOrEmpty(await request('commands', {'key': key}))['commands'],

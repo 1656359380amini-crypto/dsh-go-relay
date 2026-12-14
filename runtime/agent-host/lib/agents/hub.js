@@ -34,6 +34,7 @@ import { createHandoff } from './handoff.js';
 import { decodeImages, imageLimits, StagedImages } from './image-input.js';
 import { AgentLogin } from './login.js';
 import { SessionCost } from './session-cost.js';
+import { FileUploads } from './file-upload.js';
 import { readInstructionFile, writeInstructionFile } from './instruction-files.js';
 
 export { AgentError };
@@ -586,6 +587,12 @@ export class AgentHub {
     return { path };
   }
 
+  /** A file from the App, into the session's folder (file-upload.js). */
+  putFile(key, chunk) {
+    const live = this.#require(key);
+    return (live.uploads ??= new FileUploads(live.session.cwd)).put(chunk);
+  }
+
   /** Only a path the live session's latest inventory listed, spelled exactly as listed. */
   #listedInstruction(key, path) {
     if (!this.#require(key).instructionPaths.has(path)) throw new AgentError('bad-request', 'path is not listed by this session inventory');
@@ -663,6 +670,7 @@ export class AgentHub {
     const closing = (async () => {
       if (disposeBackend) await live.session.dispose().catch(() => {});
       await live.staged.dispose().catch(error => this.#logger?.warn?.(`agents: image cleanup failed (${error?.code ?? error})`));
+      live.uploads?.dispose();
     })().finally(() => this.#closing.delete(closing));
     this.#closing.add(closing);
     return closing;

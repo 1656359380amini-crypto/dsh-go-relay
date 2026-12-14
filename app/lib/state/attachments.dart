@@ -41,6 +41,24 @@ class DraftAttachment {
   int get size => bytes.length;
 }
 
+/// How a message names the files put on the Host for it: after the words, one
+/// a line, by the path the agent can read.
+const _uploadedFile = 'Attached file: ';
+
+String withUploadedFiles(String text, List<String> paths) =>
+    paths.isEmpty ? text : [if (text.isNotEmpty) '$text\n', for (final path in paths) '$_uploadedFile$path'].join('\n');
+
+/// [withUploadedFiles] taken apart again, for showing the files as cards.
+({String text, List<String> files}) splitUploadedFiles(String text) {
+  final lines = text.split('\n');
+  final files = <String>[];
+  while (lines.isNotEmpty && lines.last.startsWith(_uploadedFile)) {
+    files.insert(0, lines.removeLast().substring(_uploadedFile.length));
+  }
+  if (files.isEmpty) return (text: text, files: const []);
+  return (text: lines.join('\n').trimRight(), files: files);
+}
+
 /// Valid file picks plus the first rejected item, so an unreadable or oversized
 /// file does not discard the rest of a multi-selection.
 class PickedAttachments {

@@ -153,6 +153,14 @@ Claude Code 和 Codex 可以不登录账号，改用 API Key（官方，或兼�
 
 Key 只上行一次：回执、后端列表和日志都只有末四位 `keyTail`。后端列表的 `claude` / `codex` / `acp:agy` 行在有当前 Key 时带 `apiKey:{id,name}`，列表不读凭据库。Claude/Codex 的地址按适配器规则校验（https，仅 localhost 可 http；不带账号、查询、片段或像 Key 的路径段），不合格报 `api-key-url-invalid`；Key 须为可打印 ASCII，否则 `api-key-invalid`；写不进去报 `api-key-store-failed`；没有该 Key 报 `unknown-api-key`；其他后端报 `unsupported`。
 
+## 外部 Agent 文件附件
+
+App 给一个 live 会话发文件：`{op:'put-file', key, name, data}`，`data` 是 base64。文件写进该会话 cwd 下的 `.dsh-go/uploads/`（首次会在 `.dsh-go/` 放一个内容为 `*` 的 `.gitignore`），回 `{path}`；App 在消息末尾按行附上 `Attached file: <path>`，agent 按路径读。
+
+- `name` 只取最后一段路径、去掉控制字符，所以写入位置只会在这个目录里；不是文件名的报 `bad-request`。同名文件在扩展名前加 `-2`、`-3`…。
+- channel 一帧最多 4 MiB，大文件分块：除最后一块外都带 `more:true`，首块的回执是 `{upload}`，后续块带上这个 `upload`；最后一块（不带 `more`）才把文件改名到位并回 `{path}`。`upload` 不存在报 `not-found`。
+- 一个文件累计超过 20 MB 报 `too-large`，已写的部分删掉。会话结束时没传完的也删掉。
+
 ## 外部 Agent 调用 DSH
 
 DSH 桥在 sessionController 可用时将回环端点的 `{url,token}` 以私有文件、临时写入后 rename 的方式发布到 `$DSH_HOME/dsh-go/ask.json`（默认 `~/.dsh/dsh-go/ask.json`）。agent-host 只在开新 agent 进程时读取；不可用则不借出工具。桥自己的 hub 不读此文件，开会话时直接借出同一端点。请求使用 Bearer 与 `{prompt,sessionId?,key,cwd}`；key 是公开 hub key 在当前 host 生命周期内的稳定 MCP 标识；首次打开成功后绑定，关闭再恢复时复用，端点不再根据 agent 生命周期返回410。

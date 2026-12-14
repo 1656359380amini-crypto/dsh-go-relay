@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
+import '../../state/attachments.dart' show splitUploadedFiles;
 import '../../state/chat_state.dart' show CommandNotice, PendingPrompt, SendMode;
 import '../../state/settings_state.dart';
 import '../common/bleed.dart';
@@ -267,21 +268,24 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
   }
 
   /// A sent message's pictures, right-aligned above its bubble as DSH's.
-  Widget? _sentPictures(String key) {
+  Widget? _sentAttachments(String key, List<String> files) {
     final images = widget.transcript?.imagesOf(key) ?? const [];
-    if (images.isEmpty) return null;
+    if (images.isEmpty && files.isEmpty) return null;
     final session = ref.read(agentChatProvider).session?.key ?? '';
-    return SentAttachments.held(<HeldPicture>[
-      for (final image in images)
-        (
-          tag: 'agent-img-$session-${image.id}',
-          name: image.name,
-          width: image.width,
-          height: image.height,
-          watch: (ref) => ref.watch(agentImageProvider((session, image.id))),
-          read: (container) => container.read(agentImageProvider((session, image.id)).future),
-        ),
-    ]);
+    return SentAttachments.held(
+      files: [for (final path in files) FileAttachment(name: path.split(RegExp(r'[\\/]')).last)],
+      <HeldPicture>[
+        for (final image in images)
+          (
+            tag: 'agent-img-$session-${image.id}',
+            name: image.name,
+            width: image.width,
+            height: image.height,
+            watch: (ref) => ref.watch(agentImageProvider((session, image.id))),
+            read: (container) => container.read(agentImageProvider((session, image.id)).future),
+          ),
+      ],
+    );
   }
 
   /// [child] with the pictures of row [key] under it, in the same column
@@ -315,16 +319,22 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
     );
   }
 
+  /// The files sent with a message show as cards, not as the paths the agent reads.
+  Widget _sent(UserChatItem item, String key) {
+    final (:text, :files) = splitUploadedFiles(item.text);
+    return UserBubble(
+      text: text,
+      attachments: _sentAttachments('u${item.seq}', files),
+      onQuote: widget.readOnly ? null : widget.onQuote,
+      onTap: () => _toggleStamp(key),
+      stamp: MessageStampLine(id: key, open: _stamp, label: () => formatWhen(item.time), end: true),
+    );
+  }
+
   Widget _row(ChatRow row) {
     final respond = widget.readOnly ? _noRespond : (widget.onRespond ?? _noRespond);
     return switch (row) {
-      UserRow(:final item, :final key) => UserBubble(
-        text: item.text,
-        attachments: _sentPictures('u${item.seq}'),
-        onQuote: widget.readOnly ? null : widget.onQuote,
-        onTap: () => _toggleStamp(key),
-        stamp: MessageStampLine(id: key, open: _stamp, label: () => formatWhen(item.time), end: true),
-      ),
+      UserRow(:final item, :final key) => _sent(item, key),
       // The same bubble the agent echoes, its pictures from this phone until then.
       PendingRow(:final prompt) => UserBubble(
         text: prompt.text,

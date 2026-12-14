@@ -100,6 +100,31 @@ void main() {
     expect(reply.key, draft.key);
   });
 
+  test('a reply that names no model carries the session\'s at the time', () {
+    Map<String, Object?> reply(int seq, [String? model]) => {
+      'type': 'assistant.message',
+      'seq': seq,
+      'attemptId': 'a$seq',
+      'time': seq,
+      'blocks': [
+        {'type': 'text', 'text': 'ok'},
+      ],
+      'model': ?model,
+    };
+    final transcript = AgentTranscript()
+      ..reset([
+        {'type': 'session.ready', 'model': 'gemini-pro'},
+        reply(1),
+        {'type': 'model.changed', 'model': 'gemini-flash'},
+        reply(2),
+        reply(3, 'named'),
+      ]);
+    expect(
+      [for (final item in transcript.items.whereType<AssistantChatItem>()) item.model],
+      ['gemini-pro', 'gemini-flash', 'named'],
+    );
+  });
+
   test('a call keeps its row from streamed arguments to its result', () {
     final transcript = AgentTranscript()
       ..reset([

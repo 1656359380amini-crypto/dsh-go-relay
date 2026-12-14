@@ -204,6 +204,11 @@ export function createAgentCommands(hub, {
       if (!path || text === undefined) throw bad('path and text are required');
       return hub.saveInstructionFile(str(message.key, 1024) ?? '', path, text);
     },
+    async 'put-file'(message) {
+      const name = str(message.name, 1024), data = str(message.data, MAX_MESSAGE);
+      if (!name || data === undefined) throw bad('name and data are required');
+      return hub.putFile(str(message.key, 1024) ?? '', { name, data, upload: str(message.upload, 64), more: message.more === true });
+    },
   };
 }
 

@@ -257,11 +257,10 @@ class SentAttachments extends StatelessWidget {
       held = const [];
 
   /// Pictures kept elsewhere than a DSH session ([HeldPicture]).
-  const SentAttachments.held(this.held, {super.key})
+  const SentAttachments.held(this.held, {super.key, this.files = const []})
     : drafts = const [],
       sessionId = null,
-      images = const [],
-      files = const [];
+      images = const [];
 
   final List<DraftAttachment> drafts;
   final String? sessionId;

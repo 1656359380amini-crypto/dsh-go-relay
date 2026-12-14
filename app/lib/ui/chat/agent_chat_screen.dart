@@ -416,14 +416,15 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   }
 
   // ---------------------------------------------------------------------------
-  // 附件 (pictures: an agent takes no files from the phone yet)
+  // 附件 (pictures go with the message; files into the session's folder on the Host)
 
-  /// Whether this chat can take pictures: the open session says; before one,
-  /// Claude, Codex and agy always do, another agent as its last session did.
+  /// Whether this chat reads pictures as pictures: the open session says;
+  /// before one, Claude, Codex and agy always do, another agent as its last
+  /// session did. Where it does not, a picture goes as a file.
   bool _takesPictures(AgentChatView view) {
     if (view.started) return view.capabilities.images;
     return const {'claude', 'codex', 'acp:agy'}.contains(view.backendId) ||
-        ref.watch(agentChatDefaultsProvider(view.backendId).select((d) => d.images));
+        ref.read(agentChatDefaultsProvider(view.backendId)).images;
   }
 
   /// Pictures one message may carry here.
@@ -432,21 +433,20 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
 
   Future<void> _attach() async {
     final key = _draftKey;
-    final choice = await showPlusPanel(context, files: false, dsh: false);
+    final choice = await showPlusPanel(context, dsh: false);
     if (choice is! AttachChoice || !mounted || key != _draftKey) return;
-    final limit = _maxPictures(ref.read(agentChatProvider));
-    final room = limit - _drafts.length;
+    final room = maxAttachments - _drafts.length;
     if (room <= 0) {
-      _toast(appL10n.chatAttachmentLimit(limit));
+      _toast(appL10n.chatAttachmentLimit(maxAttachments));
       return;
     }
     final picker = ref.read(attachmentPickerProvider);
-    final List<DraftAttachment> picked;
+    final PickedAttachments picked;
     try {
       picked = switch (choice.source) {
-        AttachSource.gallery => await picker.pickImages(limit: room),
-        AttachSource.camera => [?await picker.takePhoto()],
-        AttachSource.files => const [],
+        AttachSource.gallery => PickedAttachments(await picker.pickImages(limit: room)),
+        AttachSource.camera => PickedAttachments([?await picker.takePhoto()]),
+        AttachSource.files => await picker.pickFiles(limit: room, heldBytes: totalAttachmentBytes(_drafts)),
       };
     } on PlatformException catch (e) {
       if (!mounted) return;
@@ -460,7 +460,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
       if (mounted) _toast(chatErrorText(e, action: appL10n.chatReadFailed));
       return;
     }
-    if (mounted && key == _draftKey) _addDrafts(picked);
+    if (mounted && key == _draftKey) _addDrafts(picked.attachments, problem: picked.problem);
   }
 
   /// An image from the keyboard (screenshot, sticker): into the tray, not sent.
@@ -471,15 +471,24 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   }
 
   /// As DSH's: what fits goes into the tray, the first problem is said.
-  void _addDrafts(List<DraftAttachment> picked) {
-    // Not a picture the agent reads (PNG, JPEG, GIF, WebP): no file goes to an agent yet.
-    final pictures = picked.where((a) => a.isImage).toList();
-    final (:ok, :problem) = admitDrafts(
-      _drafts,
-      pictures,
-      limit: _maxPictures(ref.read(agentChatProvider)),
-      problem: pictures.length < picked.length ? appL10n.chatReadImageFailed : null,
-    );
+  void _addDrafts(List<DraftAttachment> picked, {String? problem}) {
+    final view = ref.read(agentChatProvider);
+    final asPictures = _takesPictures(view);
+    var pictureRoom = _maxPictures(view) - _drafts.where((d) => d.isImage).length;
+    final wanted = <DraftAttachment>[];
+    for (final draft in picked) {
+      if (!draft.isImage) {
+        wanted.add(draft);
+      } else if (!asPictures) {
+        // Read by path like any other file.
+        wanted.add(DraftAttachment(name: draft.name, bytes: draft.bytes));
+      } else if (pictureRoom-- > 0) {
+        wanted.add(draft);
+      } else {
+        problem ??= appL10n.chatAttachmentLimit(_maxPictures(view));
+      }
+    }
+    final (:ok, problem: said) = admitDrafts(_drafts, wanted, problem: problem);
     if (ok.isNotEmpty) {
       setState(() {
         _drafts = [..._drafts, ...ok];
@@ -487,7 +496,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
       });
       _saveDraft();
     }
-    if (problem != null) _toast(problem);
+    if (said != null) _toast(said);
   }
 
   void _removeDraft(DraftAttachment a) {
@@ -712,7 +721,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final quote = ref.watch(composerQuoteProvider.select((quotes) => quotes[_draftKey]));
     // Mirrors _send: pictures and a quote stay a message while a question waits.
     final answerInComposer = _composerQuestion(view) != null && _drafts.isEmpty && quote == null;
-    final takesPictures = _takesPictures(view);
     final toolbarOpen = _sendToolbar != null && connected && view.running && AppMotion.dynamicToolbar(context);
     // A new chat's mode is the one it will start on, as DSH's permission pill.
     final modes = ref.watch(agentChatControlsProvider).view;
@@ -936,12 +944,12 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                   onStop: () => unawaited(controller.stop()),
                   voice: _voice,
                   onKeyEvent: _composerKey,
-                  onContentInserted: connected && takesPictures ? _pasteContent : null,
+                  onContentInserted: connected ? _pasteContent : null,
                   hasAttachments: _drafts.isNotEmpty,
                   leading: TextFieldTapRegion(
                     groupId: _composerGroup,
                     child: AttachButton(
-                      onPressed: connected && takesPictures ? _attach : null,
+                      onPressed: connected ? _attach : null,
                       onExpand: view.opening ? null : () => _setDraftEditor(true),
                     ),
                   ),

@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/l10n.dart';
 import '../share_code/image_shrink.dart';
 import 'agent_settings_state.dart';
-import 'attachments.dart' show DraftAttachment;
+import 'attachments.dart' show DraftAttachment, withUploadedFiles;
 import 'chat_state.dart' show PendingPrompt, SendMode;
 import 'connection_state.dart';
 import 'hosts_state.dart';
@@ -351,6 +351,7 @@ class AgentChatController extends Notifier<AgentChatView> {
   /// [fitAgentImages]). While a turn runs it waits for that turn ([steer]:
   /// told at its next step instead). False only when it surely did not go
   /// out: the composer takes it back, as DSH's does.
+  /// [images]: the composer's tray, pictures and files alike.
   Future<bool> send(String text, {bool steer = false, List<DraftAttachment> images = const []}) async {
     final channel = _channel;
     final trimmed = text.trim();
@@ -377,11 +378,21 @@ class AgentChatController extends Notifier<AgentChatView> {
     var submitted = false;
     try {
       if (state.session == null) await _create(channel);
-      final pictures = images.isEmpty ? const <AgentInputImage>[] : await _fit(images);
+      final key = state.session!.key;
+      final shots = [
+        for (final draft in images)
+          if (draft.isImage) draft,
+      ];
+      final pictures = shots.isEmpty ? const <AgentInputImage>[] : await _fit(shots);
+      // Files go into the session's folder on the Host; the message names them.
+      final files = [
+        for (final draft in images)
+          if (!draft.isImage) await channel.putFile(key, draft.name, draft.bytes),
+      ];
       submitted = true;
       final receipt = await channel.submit(
-        state.session!.key,
-        trimmed,
+        key,
+        withUploadedFiles(trimmed, files),
         clientMessageId: id,
         placement: running ? (steer ? 'steer' : 'followup') : 'turn',
         images: pictures,

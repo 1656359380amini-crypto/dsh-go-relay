@@ -1,4 +1,5 @@
 // Host operation wire behavior through an in-memory AgentChannel; no agent process.
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -297,6 +298,19 @@ void main() {
       {'op': 'inventory', 'key': 'claude/s'},
       {'op': 'instruction-file', 'key': 'claude/s', 'path': '/w/CLAUDE.md'},
       {'op': 'instruction-file-save', 'key': 'claude/s', 'path': '/w/CLAUDE.md', 'text': '# Notes\n'},
+    ]);
+  });
+
+  test('a file goes up whole or in chunks a frame carries, and comes back as its path on the Host', () async {
+    final (socket, channel) = fixture();
+    socket.result = {'upload': 'u1', 'path': '/w/.dsh-go/uploads/a.bin'};
+    expect(await channel.putFile('claude/s', 'a.bin', Uint8List(3)), '/w/.dsh-go/uploads/a.bin');
+    expect(await channel.putFile('claude/s', 'a.bin', Uint8List(5 * 1024 * 1024)), '/w/.dsh-go/uploads/a.bin');
+    expect(socket.sent.map((r) => (r['op'], r['name'], base64Decode(r['data']! as String).length, r['upload'], r['more'])), [
+      ('put-file', 'a.bin', 3, null, null),
+      ('put-file', 'a.bin', 2 * 1024 * 1024, null, true),
+      ('put-file', 'a.bin', 2 * 1024 * 1024, 'u1', true),
+      ('put-file', 'a.bin', 1024 * 1024, 'u1', null),
     ]);
   });
 
