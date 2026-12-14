@@ -23389,6 +23389,9 @@ class L10nZh extends L10n {
   String get searchKwSlimMode => '精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,桌宠,宠物,鲸屿,社区,论坛';
 
   @override
+  String get searchKwAgents => 'Agent,Claude,Codex,Antigravity,agy,外部 Agent,登录 Agent,权限模式,跳过权限';
+
+  @override
   String get selfUpdateTransport => '安装路线';
 
   @override

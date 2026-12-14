@@ -24568,6 +24568,9 @@ class L10nEn extends L10n {
       'simple,simplify,hide,declutter,too many features,bloat,companion,room,tavern,pet,whale island,community,forum';
 
   @override
+  String get searchKwAgents => 'agents,Claude,Codex,Antigravity,agy,external agent,agent sign-in,permission mode';
+
+  @override
   String get selfUpdateTransport => 'Installation route';
 
   @override

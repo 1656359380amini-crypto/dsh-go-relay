@@ -165,7 +165,7 @@ class SettingsScreen extends ConsumerWidget {
             SettingsTile(
               icon: AppIcons.engine,
               tint: SettingsHues.ai,
-              title: l10n.agentsTitle,
+              spot: Spots.agents,
               value: text(switch (ref.watch(activeAgentBackendProvider)) {
                 null => l10n.agentBackendDsh,
                 final id =>

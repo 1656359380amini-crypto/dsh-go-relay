@@ -43014,6 +43014,12 @@ abstract class L10n {
   /// **'精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,桌宠,宠物,鲸屿,社区,论坛'**
   String get searchKwSlimMode;
 
+  /// No description provided for @searchKwAgents.
+  ///
+  /// In zh, this message translates to:
+  /// **'Agent,Claude,Codex,Antigravity,agy,外部 Agent,登录 Agent,权限模式,跳过权限'**
+  String get searchKwAgents;
+
   /// No description provided for @selfUpdateTransport.
   ///
   /// In zh, this message translates to:
