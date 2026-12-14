@@ -470,9 +470,8 @@ class TeamSnapshot {
   bool get isEmpty => teammates.isEmpty && tasks.isEmpty;
 }
 
-/// One message a team member received in its inbox (`agent-message` source
-/// whose first block is `Team message from <name>:`, or the historical
-/// `team-message` source).
+/// One message a team member received in its inbox: current Agent relay
+/// headers, older Team relay headers, or the historical `team-message` source.
 class TeamMessage {
   const TeamMessage({
     required this.recipientId,
@@ -492,7 +491,7 @@ class TeamMessage {
   /// Seq in the recipient's log.
   final int seq;
 
-  static final _prefix = RegExp(r'^Team message from (.+?):\s*$');
+  static final _prefix = RegExp(r'^(?:Team message from (.+?)|Agent (.+?) sent a message):\s*$');
 
   /// Reads a team message out of a recipient's `user/message`; null for
   /// anything else.
@@ -506,7 +505,7 @@ class TeamMessage {
     if (texts.isNotEmpty) {
       final match = _prefix.firstMatch(texts.first.trim());
       if (match != null) {
-        name ??= match.group(1);
+        name ??= match.group(1) ?? match.group(2);
         texts.removeAt(0);
       } else if (source.kind == 'agent-message' && name == null) {
         // A plain adjacent-agent message (subagent control), not a team one.
