@@ -132,8 +132,18 @@ agy 不用 curl 和 bash（手机 rootfs 没有 curl），由桥用 Node 照官�
 `auth` 带 `backend` 时登录宿主上的 CLI，不需要会话；带 `key` 时仍是会话自己的登录。
 
 - Codex：`{op:'auth',backend:'codex',action:'status'}` 跑 `codex login status`，回 `auth:'ok'|'missing'|'unknown'`；环境里有 `OPENAI_API_KEY` / `CODEX_API_KEY` 算 `ok`。`action:'login'` 在未登录时启动一次 `codex login --device-auth`，立即回 `{loginId,state:'starting'}`；之后用 `status` + `loginId` 轮询，识别出官方提示后为 `state:'waiting'`，带 `url`（只会是 `https://auth.openai.com/codex/device`）和 `code`。结束时 `state` 为 `completed`、`failed`、`cancelled` 或 `timed-out`（15 分钟），完成后清掉 Codex 的检测缓存。已登录时 `login` 报 `auth-already-signed-in`（设备登录会先清掉现有登录）；同时只有一个登录，第二个报 `auth-busy`。`cancel` + `loginId` 结束这次登录。
-- agy：只能在终端里交互登录。`status` 回 `{method:'paste-code',command:'agy acp --login',requiresTerminal:true,auth:'unknown'}`，`login` 报 `auth-interactive-required`。
+- agy：`backend:'acp:agy'` 使用 vendor 公开的 `openAgyAuthentication`，回 `method:'acp'`。无当前登录作业时，`status` 短暂打开认证句柄，调用公开 status、读取方法列表，然后等待 dispose；`auth` 保持 `unknown`，不把本地化说明解析为账号已登录。
 - 链接和验证码只在内存里，不进会话日志、事件或安装进度。
+
+agy 的 `methods` 为 `[{id,label,kind}]`：需要 Key 的方法为 `api-key`，其余 `oauth-personal` 为 `oauth`，其他为 `terminal`。`login` 表示是否发现 Google 登录方法，不代表账号状态或已有浏览器链接。Key 继续用下节的 API Key 操作，不进入 vendor 的 Key 问卷。
+
+`action:'login'` 默认使用 `oauth-personal`，也可显式传同名 `methodId`；其他方法报 `auth-method-unsupported`。先登记作业并立即返回 `{loginId,state:'starting'}`，之后 `status` 可带 loginId 查询，未带时也会返回当前未完成作业。已有作业报 `auth-busy`。显式 `force:true` 先确认 Google 方法和 logout 能力，等待 logout 成功再登录；没有能力报 `auth-logout-unsupported`，失败不继续认证。普通登录不自动 logout，也不根据未知账号状态猜测应当退出。
+
+主机先订阅认证事件再调用 login。等待问题有结构化 `link` 时返回 `{state:'waiting',url}`，不生成设备码；消费方须允许 code 缺省。没有 link 时保持 starting，不从日志或通知文本抽取 URL。匹配的 `question.settled` 只撤掉等待链接，不代表认证成功；最终等待 login 结果及句柄 dispose 后，才进入 completed、failed、cancelled 或 timed-out。
+
+`cancel` + loginId 与主机关闭均等待已创建句柄的释放；关闭失败不能标成成功。主机统一关闭时，即使认证清理失败，也要等待其他会话及共享连接清理结算，最后再报告失败。状态查询和初始化的主机预算为 10 秒，登录预算为 15 分钟；超时后的回执仍等待公开接口清理，这些预算不是 agy 凭据有效期。初始化尚未返回句柄时，公开接口的拒绝可能无法区分正常取消与关闭失败；此时保留错误，取消或关闭调用也报告失败，不据取消意图假定已经释放。
+
+这条预会话认证使用独立 Host 对象，不提供可选 dataDir/tokenStore，不写正常会话的 TUI 方法偏好或第二份 Key；不更改 API Key 选择和父进程环境，也不清理已有偏好。正常会话仍按自己的配置启动。登录作业完成只表示本次公开调用完成，不保证真实凭据跨进程或跨设备可用，也不意味着手机浏览器回调已接通。
 
 ## 外部 Agent API Key
 

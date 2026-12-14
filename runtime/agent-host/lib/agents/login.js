@@ -144,7 +144,7 @@ export class AgentLogin {
       let result;
       if (!unfinished(current)) {
         const check = agyAuth({ action, signal: this.#stop.signal, prepare: this.#agy });
-        const done = check.catch(error => { if (error.closeFailure) throw error; });
+        const done = check.catch(error => { if (error.closeFailure || error.initializationFailure) throw error; });
         done.catch(() => {});
         this.#checks.add(done);
         try { result = await check; }
@@ -180,11 +180,12 @@ export class AgentLogin {
       job.state = job.cancelled || !result.completed ? 'cancelled' : 'completed';
       if (job.state === 'completed') this.#onComplete?.('acp:agy');
     }, error => {
-      job.state = error.closeFailure ? 'failed' : job.cancelled ? 'cancelled'
+      const lifecycleFailure = error.closeFailure || error.initializationFailure;
+      job.state = lifecycleFailure ? 'failed' : job.cancelled ? 'cancelled'
         : error.code === 'auth-timeout' ? 'timed-out' : 'failed';
       if (job.state === 'failed') { job.error = error.code; job.tail = outputTail(error.message); }
-      // A stopped process is not proven closed when the vendor's close rejects.
-      if (error.closeFailure) throw error;
+      // Keep factory/close rejections visible to callers waiting for cleanup.
+      if (lifecycleFailure) throw error;
     }).finally(() => { delete job.challenge; delete job.questionId; });
     job.done.catch(() => {});
     return view(job);
@@ -246,9 +247,11 @@ export class AgentLogin {
       job.stop?.();
       job.child?.kill();
     }
-    await Promise.all([
+    const results = await Promise.allSettled([
       ...this.#checks,
       ...jobs.map(async job => { await job.checking; await job.done; }),
     ]);
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 }

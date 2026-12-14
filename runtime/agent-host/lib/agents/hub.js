@@ -608,10 +608,13 @@ export class AgentHub {
     this.#disposed = true;
     clearInterval(this.#reaper);
     this.#stopInstall.abort();
-    await Promise.all([this.#opening, ...this.#detecting, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
-    await Promise.all(this.#closing);
+    const results = await Promise.allSettled([this.#opening, ...this.#detecting, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
+    results.push(...await Promise.allSettled(this.#closing));
     const loaded = await this.#module?.catch(() => undefined);
-    await loaded?.module.closeAllCodexHubs?.();
+    try { await loaded?.module.closeAllCodexHubs?.(); }
+    catch (reason) { results.push({ status: 'rejected', reason }); }
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 
   #describe(live) {

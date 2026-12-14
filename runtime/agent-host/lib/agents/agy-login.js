@@ -39,7 +39,13 @@ export async function agyAuth({ action, force, signal, prepare, onMethods, onEve
     // or dispose a late handle before the cancelled request can settle.
     const open = await wait(Promise.resolve().then(prepare));
     if (stopped) throw stopped;
-    handle = await open(controller.signal);
+    try { handle = await open(controller.signal); }
+    catch (error) {
+      // The public factory cannot distinguish an abort from rejected cleanup.
+      const rejection = failed(error);
+      rejection.initializationFailure = true;
+      throw rejection;
+    }
     if (stopped) throw stopped;
     clearTimeout(initializeDeadline);
     const methods = handle.methods.map(method => ({ id: method.id, label: method.label,
