@@ -1,4 +1,4 @@
-// Host login runs against a fake Codex CLI: no network and no real credentials.
+// Host login runs against fake Codex and agy CLIs: no network and no real credentials.
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
@@ -75,6 +75,36 @@ if (command === 'login' && flag === '--device-auth') {
 }
 `;
 
+// `login --status` exits 0 once `agy-signed-in` exists; `login --no-browser` prints
+// agy 1.5.30's prompt, reads one line and accepts AGY_CODE or a callback URL carrying it.
+const AGY_CODE = '4/0AfixtureCode';
+const AGY_URL = 'https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=fixture&code_challenge=c&code_challenge_method=S256&prompt=consent&redirect_uri=https://antigravity.google/oauth-callback&response_type=code&scope=https://www.googleapis.com/auth/flexible-api&state=s';
+const FAKE_AGY = `
+const fs = require('node:fs'), path = require('node:path');
+const root = process.env.FAKE_AGY_ROOT, signedIn = path.join(root, 'agy-signed-in');
+const [, , command, flag] = process.argv;
+fs.appendFileSync(path.join(root, 'agy-calls'), JSON.stringify([command, flag]) + '\\n');
+if (command === 'login' && flag === '--status') process.exit(fs.existsSync(signedIn) ? 0 : 1);
+if (command === 'login' && flag === '--no-browser') {
+  // The pid is whole (renamed into place) before the link that ends the host's wait.
+  const ready = path.join(root, 'agy-ready'), partial = ready + '.' + process.pid;
+  fs.writeFileSync(partial, String(process.pid));
+  fs.renameSync(partial, ready);
+  const url = process.env.FAKE_AGY_URL || ${JSON.stringify(AGY_URL)};
+  process.stdout.write('Open this URL in a browser to sign in with Google:\\n\\n  ' + url + '\\n\\nPaste the authorization code (or full callback URL) and press Enter:\\n');
+  let input = '';
+  process.stdin.setEncoding('utf8').on('data', text => {
+    input += text;
+    if (!input.includes('\\n')) return;
+    const line = input.slice(0, input.indexOf('\\n'));
+    let code = line;
+    if (line.startsWith('https://antigravity.google/oauth-callback?')) code = new URL(line).searchParams.get('code');
+    if (code === ${JSON.stringify(AGY_CODE)}) { fs.writeFileSync(signedIn, ''); process.exit(0); }
+    process.stderr.write('Error: invalid authorization code ' + code + '\\n', () => process.exit(1));
+  });
+}
+`;
+
 function fixture(t, { url, holdStatus = false, holdFirstStatus = false, impl } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'agent-login-'));
   if (holdStatus) writeFileSync(join(root, 'hold-status'), '');
@@ -87,8 +117,16 @@ function fixture(t, { url, holdStatus = false, holdFirstStatus = false, impl } =
     writeFileSync(join(entry, 'codex.js'), FAKE);
     writeFileSync(join(bin, 'codex.cmd'), '@exit /b 95\r\n');
   } else writeFileSync(join(bin, 'codex'), `#!${process.execPath}\n${FAKE}`, { mode: 0o755 });
-  const saved = { PATH: process.env.PATH, FAKE_CODEX_ROOT: process.env.FAKE_CODEX_ROOT, FAKE_CODEX_URL: process.env.FAKE_CODEX_URL, OPENAI_API_KEY: process.env.OPENAI_API_KEY, CODEX_API_KEY: process.env.CODEX_API_KEY };
-  Object.assign(process.env, { PATH: bin, FAKE_CODEX_ROOT: root });
+  // agy is a native binary: on Windows an `agy.exe` link to the script stands in for it.
+  let agy = true;
+  if (process.platform === 'win32') {
+    writeFileSync(join(root, 'agy.cjs'), FAKE_AGY);
+    try { symlinkSync(join(root, 'agy.cjs'), join(bin, 'agy.exe')); } catch { agy = false; }
+  } else writeFileSync(join(bin, 'agy'), `#!${process.execPath}\n${FAKE_AGY}`, { mode: 0o755 });
+  const saved = { PATH: process.env.PATH, FAKE_CODEX_ROOT: process.env.FAKE_CODEX_ROOT, FAKE_CODEX_URL: process.env.FAKE_CODEX_URL,
+    FAKE_AGY_ROOT: process.env.FAKE_AGY_ROOT, FAKE_AGY_URL: process.env.FAKE_AGY_URL, OPENAI_API_KEY: process.env.OPENAI_API_KEY, CODEX_API_KEY: process.env.CODEX_API_KEY };
+  Object.assign(process.env, { PATH: bin, FAKE_CODEX_ROOT: root, FAKE_AGY_ROOT: root });
+  delete process.env.FAKE_AGY_URL;
   if (url) process.env.FAKE_CODEX_URL = url;
   delete process.env.OPENAI_API_KEY;
   delete process.env.CODEX_API_KEY;
@@ -104,7 +142,9 @@ function fixture(t, { url, holdStatus = false, holdFirstStatus = false, impl } =
     }
     rmSync(root, { recursive: true, force: true });
   });
-  return { root, login, completed, auth: impl?.commands(login).auth,
+  // Windows without symlink rights cannot run the fake agy.
+  const needsAgy = () => { if (!agy) t.skip('no symlink for the fake agy.exe'); return agy; };
+  return { root, login, completed, auth: impl?.commands(login).auth, needsAgy,
     calls: () => existsSync(join(root, 'calls')) ? readFileSync(join(root, 'calls'), 'utf8').trim().split('\n').map(JSON.parse) : [],
     finish: () => writeFileSync(join(root, 'finish'), '') };
 }
@@ -186,11 +226,44 @@ test('a key in the environment counts as signed in; no CLI is not installed', as
   await assert.rejects(login.auth('codex', 'status'), { code: 'not-installed' });
 });
 
-test('agy points at the host terminal', async () => {
-  const login = new AgentLogin();
+test('agy signs in with a pasted Google code and reports its sign-in from login --status', async t => {
+  const { root, login, completed, needsAgy } = fixture(t);
+  if (!needsAgy()) return;
   assert.deepEqual(await login.auth('acp:agy', 'status'),
-    { backend: 'acp:agy', method: 'paste-code', command: 'agy acp --login', login: false, requiresTerminal: true, auth: 'unknown' });
-  await assert.rejects(login.auth('acp:agy', 'login'), { code: 'auth-interactive-required' });
+    { backend: 'acp:agy', method: 'paste-code', command: 'agy acp --login', login: true, auth: 'missing' });
+  const waiting = await login.auth('acp:agy', 'login');
+  assert.deepEqual([waiting.state, waiting.url, waiting.input, 'code' in waiting], ['waiting', AGY_URL, 'code', false]);
+  await assert.rejects(login.auth('acp:agy', 'login'), { code: 'auth-busy' });
+  for (const code of ['', '  ', 'a\nb', 'x'.repeat(4096), 42]) {
+    await assert.rejects(login.auth('acp:agy', 'submit', waiting.loginId, false, code), { code: 'bad-request' });
+  }
+  await assert.rejects(login.auth('acp:agy', 'submit', 'someone-else', false, AGY_CODE), { code: 'auth-flow-not-found' });
+  const done = await login.auth('acp:agy', 'submit', waiting.loginId, false, `  ${AGY_CODE}\n`);
+  assert.deepEqual([done.state, done.url, done.input, done.tail], ['completed', undefined, undefined, undefined]);
+  assert.deepEqual(completed, ['acp:agy']);
+  assert.equal((await login.auth('acp:agy', 'status')).auth, 'ok');
+  assert.ok(existsSync(join(root, 'agy-signed-in')));
+});
+
+test('a wrong agy code fails with agy\'s cleaned last lines, without the code', async t => {
+  const { login, completed, needsAgy } = fixture(t);
+  if (!needsAgy()) return;
+  const waiting = await login.auth('acp:agy', 'login');
+  const failed = await login.auth('acp:agy', 'submit', waiting.loginId, false, 'https://antigravity.google/oauth-callback?code=4%2Fwrong&state=s');
+  assert.deepEqual([failed.state, failed.error], ['failed', 'auth-command-failed']);
+  assert.equal(failed.tail.at(-1), 'Error: invalid authorization code [redacted]');
+  assert.ok(failed.tail.some(line => line.trim() === 'https://accounts.google.com'));
+  assert.ok(!JSON.stringify(failed).includes('wrong'));
+  assert.deepEqual(completed, []);
+  assert.equal((await login.auth('acp:agy', 'submit', waiting.loginId, false, AGY_CODE)).state, 'failed');
+});
+
+test('agy\'s link must be Google\'s sign-in page; Claude still has no host login', async t => {
+  const { login, needsAgy } = fixture(t);
+  if (!needsAgy()) return;
+  process.env.FAKE_AGY_URL = 'https://example.com/o/oauth2/auth';
+  const done = await login.auth('acp:agy', 'login');
+  assert.deepEqual([done.state, done.error, done.url], ['failed', 'auth-output-unsupported', undefined]);
   await assert.rejects(login.auth('claude', 'login'), { code: 'unsupported' });
 });
 
@@ -364,6 +437,44 @@ for (const [name, Hub, commands] of [['host', HostHub, hostCommands], ['bridge',
     mkdirSync(join(first, process.platform === 'win32' ? 'codex.exe' : 'codex'), { recursive: true });
     process.env.PATH = `${first}${delimiter}${process.env.PATH}`;
     assert.equal((await auth({ backend: 'codex', action: 'status' })).auth, 'missing');
+  });
+
+  test(`${name}: agy takes a pasted callback URL through the channel`, async t => {
+    const { root, auth, needsAgy } = fixture(t, { impl });
+    if (!needsAgy()) return;
+    assert.equal((await auth({ backend: 'acp:agy', action: 'status' })).auth, 'missing');
+    const waiting = await auth({ backend: 'acp:agy', action: 'login' });
+    assert.deepEqual([waiting.state, waiting.url, waiting.input], ['waiting', AGY_URL, 'code']);
+    const recovered = await auth({ backend: 'acp:agy', action: 'status' });
+    assert.deepEqual([recovered.loginId, recovered.state, recovered.url, recovered.auth], [waiting.loginId, 'waiting', AGY_URL, 'unknown']);
+    await assert.rejects(auth({ backend: 'acp:agy', action: 'submit', loginId: waiting.loginId }), { code: 'bad-request' });
+    const done = await auth({ backend: 'acp:agy', action: 'submit', loginId: waiting.loginId,
+      code: `https://antigravity.google/oauth-callback?code=${encodeURIComponent(AGY_CODE)}&state=s` });
+    assert.equal(done.state, 'completed');
+    assert.ok(existsSync(join(root, 'agy-signed-in')));
+    assert.equal((await auth({ backend: 'acp:agy', action: 'status' })).auth, 'ok');
+  });
+
+  test(`${name}: a wrong agy code fails with its tail`, async t => {
+    const { auth, needsAgy } = fixture(t, { impl });
+    if (!needsAgy()) return;
+    const waiting = await auth({ backend: 'acp:agy', action: 'login' });
+    const failed = await auth({ backend: 'acp:agy', action: 'submit', loginId: waiting.loginId, code: '4/0Awrong' });
+    assert.deepEqual([failed.state, failed.error, failed.tail.at(-1)], ['failed', 'auth-command-failed', 'Error: invalid authorization code [redacted]']);
+  });
+
+  for (const stop of ['cancel', 'dispose']) test(`${name}: ${stop} ends a waiting agy login and its process`, async t => {
+    const { root, login, auth, needsAgy } = fixture(t, { impl });
+    if (!needsAgy()) return;
+    const waiting = await auth({ backend: 'acp:agy', action: 'login' });
+    const pid = Number(readFileSync(join(root, 'agy-ready'), 'utf8'));
+    if (stop === 'cancel') {
+      assert.equal((await auth({ backend: 'acp:agy', action: 'cancel', loginId: waiting.loginId })).state, 'cancelled');
+      await assert.rejects(auth({ backend: 'acp:agy', action: 'submit', loginId: 'gone', code: AGY_CODE }), { code: 'auth-flow-not-found' });
+      assert.equal((await auth({ backend: 'acp:agy', action: 'submit', loginId: waiting.loginId, code: AGY_CODE })).state, 'cancelled');
+    } else await login.dispose();
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    assert.equal(existsSync(join(root, 'agy-signed-in')), false);
   });
 
   test(`${name}: a JavaScript symlink still runs through Node`, { skip: process.platform === 'win32' }, async t => {

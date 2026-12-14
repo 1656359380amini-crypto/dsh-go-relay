@@ -97,8 +97,8 @@ export function createAgentCommands(hub, {
     async auth(message) {
       // With a backend: sign that CLI in on the host. With a key: a live session's own sign-in.
       if (message.backend !== undefined) {
-        if (!['status', 'login', 'cancel'].includes(message.action)) throw bad('action must be status, login or cancel');
-        return hub.authBackend(str(message.backend, 128) ?? '', message.action, str(message.loginId, 128), message.force === true);
+        if (!['status', 'login', 'cancel', 'submit'].includes(message.action)) throw bad('action must be status, login, cancel or submit');
+        return hub.authBackend(str(message.backend, 128) ?? '', message.action, str(message.loginId, 128), message.force === true, message.code);
       }
       if (message.action !== 'status' && message.action !== 'login') throw bad('action must be status or login');
       return hub.auth(str(message.key, 1024) ?? '', message.action);

@@ -132,8 +132,8 @@ agy 不用 curl 和 bash（手机 rootfs 没有 curl），由桥用 Node 照官�
 `auth` 带 `backend` 时登录宿主上的 CLI，不需要会话；带 `key` 时仍是会话自己的登录。
 
 - Codex：`{op:'auth',backend:'codex',action:'status'}` 跑 `codex login status`，回 `auth:'ok'|'missing'|'unknown'`；环境里有 `OPENAI_API_KEY` / `CODEX_API_KEY` 算 `ok`。`action:'login'` 在未登录时启动一次 `codex login --device-auth`，立即回 `{loginId,state:'starting'}`；之后用 `status` + `loginId` 轮询，识别出官方提示后为 `state:'waiting'`，带 `url`（只会是 `https://auth.openai.com/codex/device`）和 `code`。结束时 `state` 为 `completed`、`failed`、`cancelled` 或 `timed-out`（15 分钟），完成后清掉 Codex 的检测缓存。已登录时 `login` 报 `auth-already-signed-in`（设备登录会先清掉现有登录）；同时只有一个登录，第二个报 `auth-busy`。`cancel` + `loginId` 结束这次登录。
-- agy：只能在终端里交互登录。`status` 回 `{method:'paste-code',command:'agy acp --login',requiresTerminal:true,auth:'unknown'}`，`login` 报 `auth-interactive-required`。
-- 链接和验证码只在内存里，不进会话日志、事件或安装进度。
+- agy：`status` 跑 `agy login --status`，退出码 0 回 `auth:'ok'`，其他退出码回 `'missing'`，被杀或起不来回 `'unknown'`；视图是 `{method:'paste-code',command:'agy acp --login',login:true}`（`command` 是终端里登录的命令）。`login` 启动 `agy login --no-browser`，等它打出第一行链接后回 `{loginId,state:'waiting',url,input:'code'}`，不带 `code`；链接必须以 `https://accounts.google.com/` 开头，否则结束这次登录，`state:'failed'`、`error:'auth-output-unsupported'`。App 在系统浏览器里打开链接，用户登录后把 `https://antigravity.google/oauth-callback` 页上的授权码（或整条回调网址）带回来，发 `{op:'auth',backend:'acp:agy',action:'submit',loginId,code}`：`code` 去掉首尾空白后须是一行可打印 ASCII、不到 4 KB，否则报 `bad-request`；桥把它加换行写进 agy 的 stdin，等 agy 退出后回结果：退出码 0 为 `completed`，否则 `failed`，带清理过的最后 20 行 `tail`（其中的授权码换成 `[redacted]`）。一次登录只收一个码，答错要重新 `login`；已经结束的登录 `submit` 直接回它的结果。不登出现有账号，也不查是否已登录。`cancel` + `loginId` 杀掉 agy 进程；面板重开时 `status` 不带 `loginId` 会带回进行中的登录（含 `url`）。超时、忙碌、完成后清检测缓存与 Codex 相同。
+- 链接、验证码和授权码只在内存里，不进会话日志、事件或安装进度。
 
 ## 外部 Agent API Key
 
