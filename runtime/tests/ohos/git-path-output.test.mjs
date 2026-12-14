@@ -715,3 +715,69 @@ test('Git ls-tree preserves default depth and explicit nested lookup', async t =
   assert.deepEqual(Buffer.from(target.result.stdout, 'utf8'), queries[0].expected,
     'default listing contains only direct entries in Git tree order');
 });
+
+// Ordinary subdirectory selections and displayed paths are both cwd-relative.
+const lsTreeCwdCases = [
+  {
+    "name": "shallow",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "HEAD"
+    ],
+    "stdout": "040000 tree e3b0e96bd6ef09ed6d6a2574f07fbb8904199dd6\tdeep\n100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tlocal.txt\n"
+  },
+  {
+    "name": "recursive",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "-r",
+      "HEAD"
+    ],
+    "stdout": "100644 blob 9a07dce52fe09ba0b92ec208189aec36bd24df49\tdeep/leaf.txt\n100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tlocal.txt\n"
+  },
+  {
+    "name": "explicit-local",
+    "cwd": "sub",
+    "args": [
+      "ls-tree",
+      "HEAD",
+      "--",
+      "local.txt"
+    ],
+    "stdout": "100644 blob 40830374235df1c19661a2901b7ca73cc9499f3d\tlocal.txt\n"
+  },
+  {
+    "name": "root-control",
+    "cwd": ".",
+    "args": [
+      "ls-tree",
+      "HEAD"
+    ],
+    "stdout": "100644 blob d8649da39ddf7910d29982e2f19cd9c0ff5ffe96\troot.txt\n040000 tree facec973cfd906b382db7719fd9ed09f3f28039f\tsibling\n040000 tree d0952fa7d808a751b207464d74b41e3edf8ee454\tsub\n"
+  }
+];
+for (const sample of lsTreeCwdCases) {
+  test(`Git ls-tree cwd-relative: ${sample.name}`, async t => {
+    const { mkdir } = await import('node:fs/promises');
+    const f = await fixture(t);
+    await f.run(['init']);
+    await mkdir(join(f.dir, 'sub/deep'), { recursive: true });
+    await mkdir(join(f.dir, 'sibling'));
+    for (const [name, content] of Object.entries({
+      'root.txt': 'root\n', 'sub/local.txt': 'local\n',
+      'sub/deep/leaf.txt': 'leaf\n', 'sibling/peer.txt': 'peer\n',
+    })) await writeFile(join(f.dir, name), content, { mode: 0o644 });
+    await f.run(['add', '--all']);
+    await f.run(['commit', '-m', 'fixture']);
+    const index = await readFile(join(f.dir, '.git/index'));
+    const result = await f.run(sample.args, { cwd: join(f.dir, sample.cwd) });
+    t.diagnostic(JSON.stringify({ name: sample.name, cwd: sample.cwd, args: sample.args, result }));
+    assert.equal(result.stderr, '');
+    assert.deepEqual(await readFile(join(f.dir, '.git/index')), index);
+    assert.equal(f.owner.resourceCount, 0);
+    assert.deepEqual(await f.records(), []);
+    assert.equal(result.stdout, sample.stdout);
+  });
+}
