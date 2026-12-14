@@ -481,8 +481,10 @@ export async function executeGit(input, context) {
         else if (args[i].startsWith('-')) unsupported(`git log 参数 ${args[i]} 未实现`);
         else if (ref === 'HEAD') ref = args[i]; else unsupported('git log 只支持一个起始 ref');
       }
-      if (depth !== undefined && (!Number.isSafeInteger(depth) || depth < 1)) fault('Invalid log count');
-      const commits = await git.log({ ...options, ref, depth });
+      if (depth !== undefined && (!Number.isSafeInteger(depth) || depth < 0)) fault('Invalid log count');
+      // Validate the starting commit without traversing history for an empty result.
+      const commits = await git.log({ ...options, ref, depth: depth === 0 ? 1 : depth });
+      if (depth === 0) return output();
       return output(commits.map(({ oid, commit }) => oneline ? `${oid.slice(0, 7)} ${commit.message.split('\n')[0]}\n`
         : `commit ${oid}\nAuthor: ${commit.author.name} <${commit.author.email}>\nDate:   ${new Date(commit.author.timestamp * 1000).toISOString()}\n\n    ${commit.message.trimEnd().replaceAll('\n', '\n    ')}\n\n`).join(''));
     }
