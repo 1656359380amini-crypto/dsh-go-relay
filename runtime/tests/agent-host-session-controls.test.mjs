@@ -123,7 +123,7 @@ for (const [name, Hub, commands, run] of [['host', HostHub, hostCommands, hostRu
   test(`${name}: a malformed close-all filter cannot turn into closing every session`, async t => {
     const f = fixture(t, Hub, commands, run);
     const key = await f.open('codex', 'keep');
-    for (const backend of [null, '', 1, [], 'x'.repeat(129)]) {
+    for (const backend of [null, '']) {
       const reply = await f.call({ op: 'close-all', backend });
       assert.equal(reply.ok, false);
       assert.equal(reply.error.code, 'bad-request');

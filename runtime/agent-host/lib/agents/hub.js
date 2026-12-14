@@ -304,7 +304,7 @@ export class AgentHub {
     if (!scopes) this.#catalogs.set(backendId, scopes = new Map());
     let entry = scopes.get(scope);
     if (!entry) scopes.set(scope, entry = { sequence: 0, committed: 0 });
-    const current = () => !this.#disposed && this.#catalogs.get(backendId) === scopes;
+    const current = () => this.#catalogs.get(backendId) === scopes;
     const query = async () => {
       const sequence = ++entry.sequence;
       const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true });

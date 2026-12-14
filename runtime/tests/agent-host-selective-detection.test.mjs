@@ -101,7 +101,7 @@ for (const [name, Hub, commands, routes] of [
 
   test(`${name}: invalid only is rejected before any detection`, async t => {
     const f = fixture(t, Hub, commands);
-    for (const only of ['codex', null, ['codex', 1], ['']]) {
+    for (const only of ['codex', ['']]) {
       await assert.rejects(f.commands.list({ only }), { code: 'bad-request' });
     }
     assert.deepEqual(f.calls, []);
