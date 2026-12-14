@@ -765,7 +765,7 @@ Future<({List<ContentHit> items, bool hasMore})?> _searchHostUserCorpus(Ref ref,
   final sessions = sessionsAsync.value;
   final archived = ref.read(sessionsProvider.notifier).archivedSessions;
   final all = <SessionSummary>[...?sessions, ...archived];
-  if (all.isEmpty) return null;
+  if (all.isEmpty) return (items: const <ContentHit>[], hasMore: false);
 
   GuestFs? guestFs;
   if (ref.read(activeHostProvider).isLocal) {
