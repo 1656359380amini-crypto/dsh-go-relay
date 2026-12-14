@@ -97,9 +97,9 @@ function fixture(t, implementation, options = {}) {
     for (const handle of handles) { handle.result.resolve(false); handle.closeRelease.resolve(); }
     try { await hub.dispose(); }
     catch (error) {
-      if (!options.closeError) throw error;
+      if (!options.closeError && !options.expectInitializationFailure) throw error;
       assert.equal(error.code, 'auth-command-failed');
-      assert.equal(error.message, 'fixture close failed');
+      assert.equal(error.message, options.closeError ? 'fixture close failed' : 'fixture initialize cancelled after close');
     } finally {
       for (const [key, value] of Object.entries(saved)) {
         if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -235,8 +235,8 @@ for (const implementation of implementations) {
       assert.equal(f.calls.filter(row => row[1] === 'dispose').length, 1);
     });
   }
-  test(`${name}: cancellation during initialization waits for that open to close`, { timeout: 5000 }, async t => {
-    const f = fixture(t, implementation, { holdOpen: true, holdClose: true });
+  test(`${name}: an initializing factory rejection remains visible after cancellation`, { timeout: 5000 }, async t => {
+    const f = fixture(t, implementation, { holdOpen: true, holdClose: true, expectInitializationFailure: true });
     const started = await job(f);
     await f.entered.promise;
     assert.equal(f.opens.length, 1);
@@ -250,7 +250,11 @@ for (const implementation of implementations) {
     await f.handles[0].closing.promise;
     assert.equal(settled, false);
     f.handles[0].closeRelease.resolve();
-    assert.equal((await cancelled).result.state, 'cancelled');
+    const answer = await cancelled;
+    assert.equal(answer.ok, false);
+    assert.equal(answer.error.code, 'auth-command-failed');
+    assert.equal((await view(f, started.loginId)).state, 'failed');
+    await assert.rejects(f.hub.dispose(), { code: 'auth-command-failed' });
     assert.equal(f.calls.some(row => row[1] === 'login'), false);
   });
 
@@ -302,12 +306,12 @@ for (const implementation of implementations) {
     assert.equal(f.opens.length, 0);
   });
   test(`${name}: Hub disposal waits for both independent status lifetimes`, { timeout: 5000 }, async t => {
-    const f = fixture(t, implementation, { holdOpen: true, holdClose: true });
+    const f = fixture(t, implementation, { holdOpen: true, holdClose: true, expectInitializationFailure: true });
     let queriesDone = 0, closed = false;
     const queries = [f.run({}), f.run({})].map(query => query.finally(() => { queriesDone++; }));
     await Promise.race([f.secondEntered.promise, Promise.all(queries).then(() => assert.equal(f.opens.length, 2))]);
     assert.equal(f.opens.length, 2);
-    const disposal = f.hub.dispose().then(() => { closed = true; });
+    const disposal = f.hub.dispose().then(() => { closed = true; return {}; }, error => { closed = true; return { error }; });
     await turn();
     assert.ok(f.opens.every(open => open.signal.aborted));
     assert.equal(closed, false);
@@ -317,10 +321,31 @@ for (const implementation of implementations) {
     await turn();
     assert.equal(closed, false);
     f.handles[1].closeRelease.resolve();
-    await disposal; await Promise.all(queries);
+    assert.equal((await disposal).error?.code, 'auth-command-failed');
+    await Promise.all(queries);
     assert.equal(queriesDone, 2);
     assert.equal((await f.run({})).error.code, 'disposed');
     assert.equal(f.opens.length, 2);
+  });
+
+  test(`${name}: an initializing factory rejection stays failed after the time budget`, { timeout: 5000 }, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = fixture(t, implementation, { holdOpen: true, holdClose: true, expectInitializationFailure: true });
+    const started = await job(f);
+    await f.entered.promise;
+    t.mock.timers.tick(10_000);
+    assert.equal(f.opens[0].signal.aborted, true);
+    assert.equal((await view(f, started.loginId)).state, 'starting');
+    f.opens[0].released.resolve();
+    await f.handles[0].closing.promise;
+    assert.equal((await view(f, started.loginId)).state, 'starting');
+    f.handles[0].closeRelease.resolve();
+    await turn();
+    const failed = await view(f, started.loginId);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.error, 'auth-command-failed');
+    assert.ok(failed.tail.some(line => line.includes('initialize cancelled after close')));
+    await assert.rejects(f.hub.dispose(), { code: 'auth-command-failed' });
   });
 
   test(`${name}: the host login budget closes the handle before timed-out`, { timeout: 5000 }, async t => {
@@ -354,6 +379,56 @@ for (const implementation of implementations) {
       if (closeError) await assert.rejects(f.hub.dispose(), { code: 'auth-command-failed', message: 'fixture close failed' });
     });
   }
+  test(`${name}: an auth close error still waits for live, retiring and shared Codex cleanup`, { timeout: 5000 }, async t => {
+    const retiring = pending(), live = pending(), shared = pending();
+    const retirementEntered = pending(), liveEntered = pending(), sharedEntered = pending();
+    let sessions = 0, sharedCalls = 0, outcome, alreadyClosing;
+    const f = fixture(t, implementation, { holdClose: true, closeError: true, realModule: module => ({
+      ...module,
+      codexBackend: { id: 'codex', async open(target) {
+        const index = sessions++;
+        return { ref: { backendId: 'codex', sessionId: `fixture-${index}` }, cwd: target.cwd,
+          status: 'idle', capabilities: {}, history: async () => [], subscribe: () => () => {},
+          async dispose() {
+            (index === 0 ? retirementEntered : liveEntered).resolve();
+            await (index === 0 ? retiring : live).promise;
+          },
+        };
+      } },
+      async closeAllCodexHubs() { sharedCalls++; sharedEntered.resolve(); await shared.promise; },
+    }) });
+    try {
+      const target = { backendId: 'codex', target: { kind: 'create', cwd: f.root } };
+      const old = await f.hub.start(target);
+      await f.hub.start(target);
+      alreadyClosing = f.hub.close(old);
+      await retirementEntered.promise;
+      await job(f);
+      await f.entered.promise; await f.handles[0].started.promise;
+      const disposal = f.hub.dispose().then(() => { outcome = {}; }, error => { outcome = { error }; });
+      await liveEntered.promise; await f.handles[0].closing.promise;
+      f.handles[0].closeRelease.resolve();
+      await turn();
+      assert.equal(outcome, undefined);
+      live.resolve();
+      await turn();
+      assert.equal(outcome, undefined);
+      assert.equal(sharedCalls, 0);
+      retiring.resolve();
+      await alreadyClosing;
+      await sharedEntered.promise;
+      assert.equal(outcome, undefined);
+      shared.resolve();
+      await disposal;
+      assert.equal(outcome.error?.code, 'auth-command-failed');
+      assert.equal(sharedCalls, 1);
+    } finally {
+      retiring.resolve(); live.resolve(); shared.resolve();
+      for (const handle of f.handles) handle.closeRelease.resolve();
+      await alreadyClosing;
+    }
+  });
+
   test(`${name}: the real export keeps OAuth preferences and TUI keys out of S22`, { timeout: 15_000 }, async t => {
     const vendor = implementation[4], authHosts = [], sessionHosts = [];
     let records;
