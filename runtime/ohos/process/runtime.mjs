@@ -145,6 +145,9 @@ export class VirtualSubprocessRuntime {
       const routed = policy ? external.prepare(argv, policy, spec.signal) : argv;
       return external.spawn({ ...spec, argv: routed, ...(policy ? { policy } : {}) });
     }
+    // A queued start must not observe later changes to the caller's environment.
+    const env = { ...scrubbedParentEnv(), ...spec.env, TMPDIR: this.temporaryRoot };
+    for (const [key, value] of Object.entries(env)) if (value === undefined) delete env[key];
     const lane = this.#concurrent ? { queue: [] } : this.lanes[commandName(argv[0]) === 'rg' ? 'search' : 'execution'];
     const state = { worker: undefined, resources: undefined, workspace: undefined, stopped: false, finishing: false,
       settled: false, outcome: undefined, failure: undefined, providerFailure: undefined, rangeFailure: undefined };
@@ -274,8 +277,6 @@ export class VirtualSubprocessRuntime {
           if (!grant && !roots.some(root => isInside(root, cwd))) {
             throw Object.assign(new Error('EACCES: OHOS_SANDBOX_DENIED: 工作目录不在本次会话授权根内'), { code: 'EACCES' });
           }
-          const env = { ...scrubbedParentEnv(), ...spec.env, TMPDIR: this.temporaryRoot };
-          for (const [key, value] of Object.entries(env)) if (value === undefined) delete env[key];
           // Worker 通过继承 --import 重新建立测试标记；环境变量不能启用仿真。
           const workerEnv = { ...env };
           if (grant) workerEnv.DSH_GO_OHOS_NATIVE_LIBRARY_DIR = processGrantNativeDirectory();
