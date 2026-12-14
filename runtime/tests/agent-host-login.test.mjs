@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -10,8 +11,10 @@ import { AgentLogin } from '../agent-host/lib/agents/login.js';
 import { bundledClaude } from '../agent-host/lib/agents/claude-sdk.js';
 import { AgentHub as HostHub } from '../agent-host/lib/agents/hub.js';
 import { createAgentCommands as hostCommands } from '../agent-host/lib/agents/commands.js';
+import { createAgentRoutes as hostRoutes } from '../agent-host/lib/agents/routes.js';
 import { AgentHub as BridgeHub } from '../bridge/dsh-go-bridge/lib/agents/hub.js';
 import { createAgentCommands as bridgeCommands } from '../bridge/dsh-go-bridge/lib/agents/commands.js';
+import { createAgentRoutes as bridgeRoutes } from '../bridge/dsh-go-bridge/lib/agents/routes.js';
 
 // `login status` reads `signed-in`; `login --device-auth` prints the device prompt
 // (with colour codes, as Codex does), waits for `finish`, then signs in.
@@ -112,8 +115,9 @@ const CLAUDE_CODE = 'fixtureCode#fixtureState';
 const CLAUDE_URL = 'https://claude.com/cai/oauth/authorize?code=true&client_id=fixture&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Aprofile+user%3Ainference&code_challenge=c&code_challenge_method=S256&state=s';
 const FAKE_CLAUDE = `
 const fs = require('node:fs'), path = require('node:path');
-const signedIn = path.join(process.env.FAKE_CLAUDE_ROOT, 'claude-signed-in');
+const root = process.env.FAKE_CLAUDE_ROOT, signedIn = path.join(root, 'claude-signed-in');
 const [, , command, flag] = process.argv;
+fs.appendFileSync(path.join(root, 'claude-calls'), JSON.stringify([command, flag]) + '\\n');
 if (command === 'auth' && flag === 'status') {
   console.log(JSON.stringify({ loggedIn: fs.existsSync(signedIn) }));
   process.exit(fs.existsSync(signedIn) ? 0 : 1);
@@ -122,10 +126,19 @@ if (command === 'auth' && flag === 'login') {
   const url = process.env.FAKE_CLAUDE_URL || ${JSON.stringify(CLAUDE_URL)};
   process.stdout.write('Opening browser to sign in…\\nIf the browser didn\\'t open, visit: ' + url + '\\nPaste code here if prompted > ');
   let input = '';
-  process.stdin.setEncoding('utf8').on('data', text => {
-    input += text;
-    if (!input.includes('\\n')) return;
-    if (input.slice(0, input.indexOf('\\n')) === ${JSON.stringify(CLAUDE_CODE)}) { fs.writeFileSync(signedIn, ''); process.exit(0); }
+  process.stdin.setEncoding('utf8').on('data', text => { input += text; }).on('end', () => {
+    const ready = path.join(root, 'claude-input-ready');
+    fs.writeFileSync(ready + '.tmp', JSON.stringify({ lines: input.split('\\n').length - 1 }));
+    fs.renameSync(ready + '.tmp', ready);
+    if (input.slice(0, input.indexOf('\\n')) === ${JSON.stringify(CLAUDE_CODE)}) {
+      const finish = () => {
+        if (fs.existsSync(path.join(root, 'hold-claude')) && !fs.existsSync(path.join(root, 'release-claude'))) return;
+        fs.writeFileSync(signedIn, ''); process.exit(0);
+      };
+      if (fs.existsSync(path.join(root, 'hold-claude'))) fs.watch(root, finish);
+      finish();
+      return;
+    }
     process.stderr.write('Login failed: Request failed with status code 400\\n', () => process.exit(1));
   });
 }
@@ -199,6 +212,42 @@ async function appeared(root, name) {
   try {
     while (!existsSync(join(root, name))) await once(changes, 'change', { signal });
   } finally { changes.close(); }
+}
+
+async function channel(port) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/dsh-go/v1/agent-backends/channel`);
+  const pending = new Map();
+  let id = 0, opened, failed, closed;
+  const ready = new Promise((resolve, reject) => { opened = resolve; failed = reject; });
+  const ended = new Promise(resolve => { closed = resolve; });
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.op === 'ready') { opened(); return; }
+    const reply = pending.get(message.id);
+    if (!reply) return;
+    pending.delete(message.id);
+    if (message.ok) reply.resolve(message.result);
+    else reply.reject(Object.assign(new Error(message.error.message), { code: message.error.code }));
+  });
+  socket.addEventListener('error', () => failed(new Error('login channel failed')));
+  socket.addEventListener('close', () => {
+    const error = new Error('login channel closed');
+    failed(error);
+    for (const reply of pending.values()) reply.reject(error);
+    pending.clear();
+    closed();
+  });
+  await ready;
+  return {
+    request(message) {
+      const requestId = ++id;
+      return new Promise((resolve, reject) => {
+        pending.set(requestId, { resolve, reject });
+        socket.send(JSON.stringify({ id: requestId, op: 'auth', backend: 'claude', ...message }));
+      });
+    },
+    async close() { socket.close(); await ended; },
+  };
 }
 
 test('Codex signs in with a device code before any session', async t => {
@@ -340,7 +389,9 @@ test('a host with no claude of its own signs in with the runtime its SDK carries
 });
 
 // Both transport command entry points exercise their own Hub and login copy.
-for (const [name, Hub, commands] of [['host', HostHub, hostCommands], ['bridge', BridgeHub, bridgeCommands]]) {
+for (const [name, Hub, commands, createRoutes] of [
+  ['host', HostHub, hostCommands, hostRoutes], ['bridge', BridgeHub, bridgeCommands, bridgeRoutes],
+]) {
   const impl = { Hub, commands };
 
   test(`${name}: dispose waits for an independent status CLI to close`, async t => {
@@ -366,6 +417,50 @@ for (const [name, Hub, commands] of [['host', HostHub, hostCommands], ['bridge',
     const waiting = await auth({ backend: 'claude', action: 'login' });
     assert.equal((await auth({ backend: 'claude', action: 'submit', loginId: waiting.loginId, code: CLAUDE_CODE })).state, 'completed');
     assert.equal((await auth({ backend: 'claude', action: 'status' })).auth, 'ok');
+  });
+
+  test(`${name}: replacing sockets recovers one login and does not repeat a submitted code`, { timeout: 10_000 }, async t => {
+    const { root, login } = fixture(t, { impl });
+    writeFileSync(join(root, 'hold-claude'), '');
+    const routes = createRoutes({ getHub: () => login });
+    const server = createServer();
+    server.on('upgrade', (request, socket, head) => routes.upgrade(request, socket, head));
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const clients = [];
+    const connect = async () => { const client = await channel(server.address().port); clients.push(client); return client; };
+    try {
+      const first = await connect();
+      const waiting = await first.request({ action: 'login' });
+      assert.equal(waiting.state, 'waiting');
+      await first.close();
+      const second = await connect();
+      const recovered = await second.request({ action: 'status' });
+      assert.deepEqual([recovered.loginId, recovered.state], [waiting.loginId, 'waiting']);
+      const submit = { action: 'submit', loginId: waiting.loginId, code: CLAUDE_CODE };
+      // The CLI has consumed stdin, but this channel disappears before its reply.
+      const lostReply = assert.rejects(second.request(submit), { message: 'login channel closed' });
+      await appeared(root, 'claude-input-ready');
+      await second.close();
+      await lostReply;
+      const third = await connect();
+      const active = await third.request({ action: 'status' });
+      assert.deepEqual([active.loginId, active.state], [waiting.loginId, 'waiting']);
+      const retried = third.request(submit);
+      // Messages on this socket are handled in order: the retry is already
+      // waiting on the same job before the synthetic CLI may finish.
+      assert.equal((await third.request({ action: 'status', loginId: waiting.loginId })).state, 'waiting');
+      writeFileSync(join(root, 'release-claude'), '');
+      assert.equal((await retried).state, 'completed');
+      assert.equal((await third.request(submit)).state, 'completed');
+      const calls = readFileSync(join(root, 'claude-calls'), 'utf8').trim().split('\n').map(JSON.parse);
+      assert.deepEqual(calls, [['auth', 'login']]);
+      assert.equal(JSON.parse(readFileSync(join(root, 'claude-input-ready'), 'utf8')).lines, 1);
+    } finally {
+      writeFileSync(join(root, 'release-claude'), '');
+      await Promise.all(clients.map(client => client.close()));
+      routes.dispose();
+      await new Promise(resolve => server.close(resolve));
+    }
   });
 
   test(`${name}: a reopened panel recovers and cancels its waiting login without another status CLI`, async t => {

@@ -1,6 +1,6 @@
 // Host-owned login processes must finish when shutdown cancels them.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,10 +32,10 @@ const running = pid => {
 };
 
 for (const [name, Hub] of [['host', HostHub], ['bridge', BridgeHub]]) for (const wrapped of [false, true]) {
-  test(`${name}: disposal ends ${wrapped ? 'wrapped' : 'direct'} login processes that ignore graceful shutdown`, {
-    skip: process.platform === 'win32', timeout: 10_000,
+  test(`${name}: disposal waits for ${wrapped ? 'wrapped' : 'direct'} login commands and their held status checks`, {
+    timeout: 10_000,
   }, async () => {
-    const root = mkdtempSync(join(tmpdir(), 'agent-login-stop-'));
+    const root = mkdtempSync(join(tmpdir(), 'agent login stop-'));
     const saved = Object.fromEntries(['PATH', 'OPENAI_API_KEY', 'CODEX_API_KEY'].map(key => [key, process.env[key]]));
     const script = join(root, 'login.cjs');
     writeFileSync(script, `
@@ -43,6 +43,7 @@ const { writeFileSync, renameSync } = require('node:fs');
 const { join } = require('node:path');
 const root = ${JSON.stringify(root)};
 const checking = process.argv[2] === 'login' && process.argv[3] === 'status';
+// Windows terminates the direct process; POSIX reaches the grace-period kill.
 process.on('SIGTERM', () => {});
 const file = join(root, checking ? 'status.pid' : 'login.pid');
 writeFileSync(file + '.tmp', String(process.pid));
@@ -67,8 +68,22 @@ writeFileSync(file + '.tmp', String(process.pid));
 renameSync(file + '.tmp', file);
 `, { mode: 0o755 });
     }
-    symlinkSync(command, join(root, 'claude'));
-    symlinkSync(command, join(root, 'codex'));
+    if (process.platform === 'win32') {
+      // The real npm-shim lookup runs these JS entries through this Node binary.
+      // No Windows symlink permission, shell, installed CLI or account is needed.
+      for (const [name, parts] of [
+        ['claude', ['@anthropic-ai', 'claude-code', 'cli.js']],
+        ['codex', ['@openai', 'codex', 'bin', 'codex.js']],
+      ]) {
+        const directory = join(root, 'node_modules', ...parts.slice(0, -1));
+        mkdirSync(directory, { recursive: true });
+        writeFileSync(join(directory, parts.at(-1)), `require(${JSON.stringify(command)});\n`);
+        writeFileSync(join(root, `${name}.cmd`), '@exit /b 95\r\n');
+      }
+    } else {
+      symlinkSync(command, join(root, 'claude'));
+      symlinkSync(command, join(root, 'codex'));
+    }
     process.env.PATH = root;
     delete process.env.OPENAI_API_KEY;
     delete process.env.CODEX_API_KEY;
@@ -88,11 +103,13 @@ renameSync(file + '.tmp', file);
       disposal = hub.dispose();
       await Promise.race([
         disposal,
-        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('shutdown left login processes running')), 3000); }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`shutdown left owned login PIDs running: ${pids.filter(running).join(', ')}`)), 3000); }),
       ]);
+      const direct = wrapped ? pids.slice(2) : pids;
+      assert.deepEqual(direct.filter(running), [], 'dispose waited for its own child processes to exit');
       await checking;
       for (let i = 0; i < 100 && pids.some(running); i++) await delay(20);
-      assert.equal(pids.some(running), false, 'the wrapper and its inherited-pipe child have exited');
+      assert.deepEqual(pids.filter(running), [], 'the command and its inherited-pipe child have exited');
     } finally {
       clearTimeout(timer);
       for (const pid of pids) {
