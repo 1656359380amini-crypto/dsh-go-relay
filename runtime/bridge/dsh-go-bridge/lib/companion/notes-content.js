@@ -65,6 +65,7 @@ export function readNotesProposal(output, inputs) {
   try { value = JSON.parse(output); } catch { throw new NotesTaskError('invalid_model_proposal', 'failed'); }
   if (!ownKeys(value, ['todos']) || !Array.isArray(value.todos) || value.todos.length > 100)
     throw new NotesTaskError('invalid_model_proposal', 'failed');
+  if (!value.todos.length) return value;
   const sources = new Map(inputs.entries.map(entry => [entry.name, noteLines(entry.text)]));
   const seen = new Set();
   for (const todo of value.todos) {
