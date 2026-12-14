@@ -541,6 +541,9 @@ export class AgentHub {
     if (staged) live.inputImages.set(input.clientMessageId, staged.refs);
     const result = await live.session.submit({ text: input.text, clientMessageId: input.clientMessageId,
       ...(staged ? { images: staged.refs } : {}) }, placement);
+    if (result.accepted === false && result.dropped !== true) {
+      throw new Error(result.reason ?? 'the backend did not confirm input delivery');
+    }
     // Only a definite refusal frees the files now: a queued input may read them
     // later, and an exception does not prove the backend never took them.
     if (staged && result.accepted === false) {
