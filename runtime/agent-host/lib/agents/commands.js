@@ -55,6 +55,7 @@ export async function agentSnapshot(hub, key) {
 export function createAgentCommands(hub, {
   attach = key => agentSnapshot(hub, key),
   push = () => {},
+  catalog = async (backend, { cwd, locale }) => ({ sessions: await hub.sessions(backend, { cwd, locale }) }),
 } = {}) {
   return {
     async 'custom-agents'() {
@@ -88,7 +89,7 @@ export function createAgentCommands(hub, {
       return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true }), live: hub.liveSessions() };
     },
     async sessions(message) {
-      return { sessions: await hub.sessions(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang }) };
+      return catalog(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang, cached: message.cached === true });
     },
     async install(message) {
       const backend = str(message.backend, 128) ?? '';
