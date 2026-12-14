@@ -85,7 +85,7 @@ function fixture(t, options = {}) {
   };
   const manager = createHostTerminalManager({
     subprocess, fs, workingDirectory: { defaultDirectory: '/default dir' },
-    config: () => config, onError: error => errors.push(error),
+    config: () => config, onError: error => errors.push(error), closedIds: options.closedIds,
   });
   const attachments = [];
   t.after(async () => {
@@ -247,4 +247,16 @@ test('an active follow holds an idle terminal; detachment resumes the existing i
   view.abort.abort(); await view.stream.return();
   await until(() => f.manager.list().length === 0);
   assert.equal(f.handles[0].attempts, 1);
+});
+
+test('replacing providers within one bridge lifetime cannot recreate an id closed by the previous manager', async t => {
+  const closedIds = new Set();
+  const first = fixture(t, { closedIds });
+  await first.create({ initialInput: 'once' });
+  first.handles[0].output.push(Buffer.from('ready> '));
+  await until(() => first.writes.length === 1);
+  await first.manager.dispose();
+  const replacement = fixture(t, { closedIds });
+  await assert.rejects(replacement.create({ initialInput: 'once' }), error => error.code === 'terminal/unavailable');
+  assert.equal(replacement.spawns.length, 0);
 });
