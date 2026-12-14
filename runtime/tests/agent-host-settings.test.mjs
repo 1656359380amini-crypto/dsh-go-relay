@@ -178,6 +178,30 @@ for (const [name, path] of [['host', '../agent-host/lib/agents/'], ['bridge', '.
     assert.deepEqual(restarted.hub.liveSessions(), []);
   });
 
+  test(`${name}: zero idle also observes a submit refusal without a backend status event`, async t => {
+    const f = fixture(t, AgentHub, commandOf, { status: 'idle' });
+    const key = await open(f.hub), watcher = f.hub.attach(key, () => {});
+    value(await f.call({ idleMinutes: 0 }));
+    const entered = Promise.withResolvers(), prepared = Promise.withResolvers();
+    t.after(() => prepared.resolve());
+    f.sessions[0].submit = async () => {
+      f.sessions[0].status = 'running';
+      entered.resolve();
+      await prepared.promise;
+      // ACP prompt preparation can refuse and restore idle without a status event.
+      f.sessions[0].status = 'idle';
+      return { accepted: false, reason: 'synthetic preparation failure', dropped: true };
+    };
+    const submission = f.hub.submit(key, { text: 'fixture', clientMessageId: 'preparation-refusal' });
+    await entered.promise;
+    watcher.detach();
+    assert.equal(f.hub.liveSessions().length, 1);
+    prepared.resolve();
+    assert.equal((await submission).accepted, false);
+    assert.equal(f.sessions[0].status, 'disposed');
+    assert.deepEqual(f.hub.liveSessions(), []);
+  });
+
   test(`${name}: a failed settings save does not change the live policy and a later save can succeed`, async t => {
     const f = fixture(t, AgentHub, commandOf);
     assert.equal(value(await f.call()).maxLive, 4);
