@@ -14,10 +14,15 @@ import { createAgentRoutes as bridgeRoutes } from '../bridge/dsh-go-bridge/lib/a
 function fixture(t, Hub, commands) {
   const root = mkdtempSync(join(tmpdir(), 'agent-selective-detection-'));
   const calls = [];
+  const pauses = new Map();
   const backend = id => ({
     id, descriptor: { label: id },
     async detect(host) {
       calls.push({ id, cwd: host.cwd, locale: host.locale() });
+      if (id.startsWith('acp:')) this.catalog = undefined;
+      const pause = pauses.get(id);
+      if (pause) { pause.entered.resolve(); await pause.finish.promise; }
+      if (id.startsWith('acp:')) this.catalog = { list: async () => [] };
       return { installed: id !== 'claude', version: String(calls.filter(call => call.id === id).length),
         hint: `${host.cwd}|${host.locale()}` };
     },
@@ -30,11 +35,11 @@ function fixture(t, Hub, commands) {
   };
   const hub = new Hub({ dataRoot: root, load: async () => module });
   t.after(async () => { await hub.dispose(); rmSync(root, { recursive: true, force: true }); });
-  return { hub, commands: commands(hub), calls };
+  return { hub, commands: commands(hub), calls, pauses };
 }
 
 function unknown(row) {
-  assert.equal(row.detection, 'unknown');
+  assert.equal(row.unknown, true);
   assert.equal(Object.hasOwn(row, 'installed'), false, 'not checked is not a missing installation');
   assert.equal(row.install, undefined, 'no install offer before the backend has been checked');
 }
@@ -61,7 +66,8 @@ for (const [name, Hub, commands, routes] of [
     assert.deepEqual(f.calls.map(call => call.id), ['claude', 'codex', 'acp:agy']);
     assert.equal(checked.backends[0].installed, false);
     assert.deepEqual(checked.backends[0].install, { kind: 'claude-sdk', version: 'fixture-version' });
-    assert.equal(checked.backends[0].detection, undefined);
+    assert.equal(checked.backends[0].unknown, undefined);
+    assert.equal(checked.backends[2].resumable, true);
   });
 
   test(`${name}: selective refresh retains the last unchecked result across TTL and context changes`, async t => {
@@ -75,6 +81,22 @@ for (const [name, Hub, commands, routes] of [
     assert.deepEqual(after[2], before[2]);
     assert.equal(after[1].version, '2');
     assert.equal(after[1].hint, '/second|en');
+  });
+
+  test(`${name}: an unchecked installed ACP keeps its catalog offer during another list's detection`, async t => {
+    const f = fixture(t, Hub, commands);
+    const before = await f.hub.list({ only: ['acp:agy'] });
+    const pause = { entered: Promise.withResolvers(), finish: Promise.withResolvers() };
+    f.pauses.set('acp:agy', pause);
+    const refreshing = f.hub.list({ only: ['acp:agy'], refresh: true });
+    await pause.entered.promise;
+    try {
+      const retained = await f.hub.list({ only: [] });
+      assert.deepEqual(retained[2], before[2]);
+    } finally {
+      pause.finish.resolve();
+      await refreshing;
+    }
   });
 
   test(`${name}: invalid only is rejected before any detection`, async t => {
