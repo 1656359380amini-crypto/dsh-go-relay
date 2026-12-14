@@ -2,7 +2,7 @@
 // you install it. Manifest problems come from the bridge's own parser
 // (lib/bridge/, copied from runtime/bridge), view problems from a line-by-line
 // twin of the app's parser (lib/view-check.js), with the app's words.
-// Zero dependencies; Node 22.19+.
+// Zero dependencies; Node ^22.19.0 || >=23.5.0 for synchronous module hooks.
 //
 //   node bin/check.mjs <plugin dir | package.json | view.json | -> [--load] [--json] [--lang en]
 //                      [--budget toolCard|panel|strip] [--app x.y.z]

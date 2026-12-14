@@ -2,7 +2,7 @@
 
 English | [中文](README.md)
 
-The author kit for dsh-go native plugins. Zero runtime dependencies, Node 22.19+. Not published to npm: use it from this repository, or copy the files you need into your plugin.
+The author kit for dsh-go native plugins. Zero runtime dependencies; requires Node 22.x from 22.19, or Node 23.5 and later (`^22.19.0 || >=23.5.0`). `--load` needs the synchronous module hooks provided by these versions. Not published to npm: use it from this repository, or copy the files you need into your plugin.
 
 | Part | Entry | For |
 |---|---|---|
