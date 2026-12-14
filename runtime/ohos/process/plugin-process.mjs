@@ -56,7 +56,7 @@ export function createChildProcessFacade(spawnJob) {
     const child = new ChildProcess();
     child.spawnfile = file; child.spawnargs = [file, ...args];
     const spec = { argv: child.spawnargs, cwd: options.cwd instanceof URL ? fileURLToPath(options.cwd) : options.cwd ?? process.cwd(),
-      env: options.env, signal: options.signal, graceMs: 1000,
+      env: options.env ?? undefined, signal: options.signal, graceMs: 1000,
       stdio: { stdin: io[0], stdout: io[1] === 'ignore' ? { maxBytes: 0 } : io[1],
         stderr: io[2] === 'ignore' ? { maxBytes: 0 } : io[2] } };
     let job, timer, emittedError = false;
