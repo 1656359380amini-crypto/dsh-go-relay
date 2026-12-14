@@ -4,7 +4,7 @@
 // agy (`agy login --no-browser`) and Claude Code (`claude auth login`) print a
 // sign-in link and read a code back: the App opens the link, and the code the
 // user brings back goes to the CLI's stdin.
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
@@ -15,6 +15,8 @@ import { cleanAgentDiagnostic } from './diagnostics.js';
 const DEVICE_URL = 'https://auth.openai.com/codex/device';
 const LOGIN_TIMEOUT_MS = 15 * 60_000; // how long Codex 0.177.4's device code lives
 const MAX_OUTPUT = 64 * 1024;
+const STOP_GRACE_MS = 1000;
+const GROUPED = process.platform !== 'win32';
 const CODEX = { backend: 'codex', method: 'device-code', command: 'codex login --device-auth', login: true };
 const CLAUDE = { backend: 'claude', method: 'paste-code', command: 'claude auth login', login: true };
 const AGY = { backend: 'acp:agy', method: 'paste-code', command: 'agy acp --login', login: true };
@@ -23,6 +25,48 @@ const VIEWS = { codex: CODEX, claude: CLAUDE, 'acp:agy': AGY };
 const SIGN_IN_HOSTS = { claude: ['claude.com', 'claude.ai', 'platform.claude.com'], 'acp:agy': ['accounts.google.com'] };
 const outputTail = output => output.split(/\r?\n/).map(cleanAgentDiagnostic)
   .filter(line => line.trim()).slice(-20);
+
+// npm's CLI wrapper and its native child share a group, including inherited pipes.
+function stopOnAbort(child, signal, timeoutMs) {
+  let killTimer, closed = false, stopped = false, finish;
+  const done = new Promise(resolve => { finish = resolve; });
+  const terminate = name => {
+    if (!child.pid) return;
+    try {
+      if (GROUPED) process.kill(-child.pid, name);
+      else child.kill(name);
+    } catch (error) { if (error.code !== 'ESRCH') child.emit('error', error); }
+  };
+  const groupAlive = () => {
+    try { process.kill(-child.pid, 0); return true; }
+    catch (error) { return error.code !== 'ESRCH'; }
+  };
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    terminate('SIGTERM');
+    killTimer = setTimeout(() => {
+      killTimer = undefined;
+      terminate('SIGKILL');
+      if (closed) finish();
+    }, STOP_GRACE_MS);
+    killTimer.unref?.();
+  };
+  const timeout = setTimeout(stop, timeoutMs);
+  timeout.unref?.();
+  child.once('close', () => {
+    closed = true;
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', stop);
+    // A wrapper can close its pipes before the rest of its group has stopped.
+    if (killTimer && GROUPED && child.pid && groupAlive()) { killTimer.ref?.(); return; }
+    clearTimeout(killTimer);
+    finish();
+  });
+  if (signal.aborted) stop();
+  else signal.addEventListener('abort', stop, { once: true });
+  return { stop, done, get stopped() { return stopped; } };
+}
 
 /** A CLI's executable; npm's Windows shim runs through its JS entry, never a shell. */
 function hostCommand(name, label, shimEntry) {
@@ -64,18 +108,32 @@ async function checkStatus(backend, [file, ...args], signal, job) {
   if (backend === 'codex' && ['OPENAI_API_KEY', 'CODEX_API_KEY'].some(name => process.env[name]?.trim())) return 'ok';
   const argv = backend === 'codex' ? ['login', 'status'] : backend === 'claude' ? ['auth', 'status'] : ['login', '--status'];
   return new Promise(resolve => {
-    let auth = 'unknown';
-    const child = execFile(file, [...args, ...argv], { signal, timeout: 10_000, maxBuffer: MAX_OUTPUT, windowsHide: true }, (error, stdout, stderr) => {
-      if (!error) { auth = 'ok'; return; }
-      // agy and Claude Code exit 1 when signed out; a kill or spawn failure tells nothing.
-      const notSignedIn = backend === 'codex'
-        ? error.code === 1 && stripVTControlCharacters(`${stdout}${stderr}`).trim() === 'Not logged in'
-        : Number.isInteger(error.code);
-      if (notSignedIn) auth = 'missing';
+    const child = spawn(file, [...args, ...argv], { detached: GROUPED, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const stopping = stopOnAbort(child, signal, 10_000);
+    if (job) { job.child = child; job.stop = stopping.stop; }
+    let stdout = '', stderr = '', failed = false;
+    for (const [name, stream] of [['stdout', child.stdout], ['stderr', child.stderr]]) {
+      let bytes = 0;
+      stream.setEncoding('utf8').on('data', text => {
+        bytes += Buffer.byteLength(text);
+        if (bytes > MAX_OUTPUT) { stopping.stop(); return; }
+        if (name === 'stdout') stdout += text; else stderr += text;
+      });
+    }
+    child.on('error', () => { failed = true; });
+    child.once('close', async code => {
+      await stopping.done;
+      if (job) { delete job.child; delete job.stop; }
+      let auth = 'unknown';
+      if (!failed && !stopping.stopped) {
+        if (code === 0) auth = 'ok';
+        // agy and Claude Code exit 1 when signed out; a kill or spawn failure tells nothing.
+        else if (backend === 'codex'
+          ? code === 1 && stripVTControlCharacters(`${stdout}${stderr}`).trim() === 'Not logged in'
+          : Number.isInteger(code)) auth = 'missing';
+      }
+      resolve(auth);
     });
-    if (job) job.child = child;
-    // Abort can report an error before the check's process has closed.
-    child.once('close', () => { if (job) delete job.child; resolve(auth); });
   });
 }
 
@@ -135,7 +193,7 @@ export class AgentLogin {
       if (action === 'submit') return this.#submit(job, code);
       if (action === 'cancel' && unfinished(job)) {
         job.cancelled = true;
-        job.child?.kill();
+        job.stop?.();
         await job.checking;
         await job.done;
       }
@@ -208,21 +266,30 @@ export class AgentLogin {
   }
 
   #logout(job, [file, ...args]) {
-    const child = spawn(file, [...args, 'logout'], { signal: this.#stop.signal, timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(file, [...args, 'logout'], { detached: GROUPED, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     job.child = child;
+    const stopping = stopOnAbort(child, this.#stop.signal, 10_000);
+    job.stop = stopping.stop;
     let output = '';
     const read = text => { output = (output + text).slice(-MAX_OUTPUT); };
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', read);
     return new Promise(resolve => {
       child.on('error', error => read(`\n${error.message}`));
-      child.on('close', code => { delete job.child; resolve({ code, tail: outputTail(output) }); });
+      child.on('close', async code => {
+        await stopping.done;
+        delete job.child;
+        delete job.stop;
+        resolve({ code: stopping.stopped ? null : code, tail: outputTail(output) });
+      });
     });
   }
 
   #start(job, [file, ...args]) {
     const flow = FLOWS[job.backend];
-    const child = spawn(file, [...args, ...flow.args], { stdio: [flow.stdin, 'pipe', 'pipe'], windowsHide: true, timeout: LOGIN_TIMEOUT_MS });
+    const child = spawn(file, [...args, ...flow.args], { detached: GROUPED, stdio: [flow.stdin, 'pipe', 'pipe'], windowsHide: true });
     job.child = child;
+    const stopping = stopOnAbort(child, this.#stop.signal, LOGIN_TIMEOUT_MS);
+    job.stop = stopping.stop;
     // A code written after the CLI has exited fails here; its exit reports the login.
     child.stdin?.on('error', () => {});
     let output = '';
@@ -234,7 +301,7 @@ export class AgentLogin {
       const found = flow.challenge(output);
       if (found === null) {
         job.error = 'auth-output-unsupported';
-        child.kill();
+        job.stop();
       } else if (found) {
         job.challenge = found;
         job.state = 'waiting';
@@ -244,10 +311,13 @@ export class AgentLogin {
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', read);
     job.done = new Promise(resolve => {
       child.on('error', error => { job.error ??= 'auth-command-failed'; output = `${output}\n${error.message}`.slice(-MAX_OUTPUT); });
-      child.on('close', (exitCode, signal) => {
+      child.on('close', async (exitCode, signal) => {
+        await stopping.done;
         delete job.child;
+        delete job.stop;
         delete job.challenge;
         job.state = job.cancelled ? 'cancelled'
+          : stopping.stopped ? (job.error ? 'failed' : 'timed-out')
           : exitCode === 0 ? 'completed'
           : signal && !job.error ? 'timed-out'
           : 'failed';
@@ -263,12 +333,9 @@ export class AgentLogin {
   }
 
   async dispose() {
-    this.#stop.abort();
     const jobs = [...this.#jobs.values()];
-    for (const job of jobs) {
-      job.cancelled = true;
-      job.child?.kill();
-    }
+    for (const job of jobs) job.cancelled = true;
+    this.#stop.abort();
     await Promise.all([
       ...this.#checks,
       ...jobs.map(async job => { await job.checking; await job.done; }),

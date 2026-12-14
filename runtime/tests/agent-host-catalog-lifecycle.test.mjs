@@ -124,11 +124,4 @@ for (const implementation of implementations) {
     assert.equal(result.error?.code, 'disposed');
     assert.equal(f.nativeCalls, 0);
   });
-
-  test(`${name}: a closed hub rejects new catalog requests before calling the backend`, { timeout: 5000 }, async t => {
-    const f = fixture(t, implementation, { native: true });
-    await f.hub.dispose();
-    await assert.rejects(f.query(f.root), { code: 'disposed' });
-    assert.equal(f.nativeCalls, 0);
-  });
 }

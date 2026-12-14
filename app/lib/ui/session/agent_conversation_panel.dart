@@ -63,6 +63,7 @@ import '../common/sheet_title_bar.dart';
 import '../common/side_insets.dart';
 import '../common/status_dot.dart' show StatusTone;
 import '../common/think_glyph.dart';
+import '../remote/agent_live_card.dart' show endAgentSessionsWithNotice;
 import '../remote/agent_settings_page.dart';
 import '../shell/adaptive/adaptive_layout.dart';
 import '../shell/adaptive/adaptive_scaffold.dart';
@@ -70,6 +71,7 @@ import '../shell/adaptive/detail_sheet.dart';
 import '../shell/drawer/drawer_destination.dart';
 import '../shell/page_frame.dart' show GlassIconButton;
 import '../shell/quick_panel.dart' show DrawerDestinationLook;
+import '../terminal/terminal_open.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agent_account_card.dart';
@@ -696,6 +698,13 @@ class _Basics extends ConsumerWidget {
                 title: l10n.commonVersion,
                 value: version,
               ),
+            // The same terminal as a DSH chat's, opened in this chat's folder.
+            setting(
+              key: const ValueKey('agent-overview-terminal'),
+              icon: AppIcons.terminal,
+              title: l10n.botsTerminal,
+              onTap: () => unawaited(openTerminal(context, ref, cwd: view.transcript.cwd ?? view.session?.cwd)),
+            ),
             setting(
               key: const ValueKey('agent-overview-settings'),
               icon: AppIcons.settings,
@@ -722,6 +731,24 @@ class _Basics extends ConsumerWidget {
                 icon: AppIcons.swap,
                 title: l10n.agentHandoffTitle,
                 onTap: onHandOff,
+              ),
+            // Its process on the Host stops; what was said stays.
+            if (view.session case final session?)
+              setting(
+                key: const ValueKey('agent-overview-end'),
+                icon: AppIcons.power,
+                title: l10n.agentLiveEndSession,
+                onTap: () => unawaited(
+                  endAgentSessionsWithNotice(context, ref, [
+                    AgentLiveSession(
+                      key: session.key,
+                      backendId: view.backendId,
+                      sessionId: '',
+                      cwd: '',
+                      status: view.running ? 'running' : 'idle',
+                    ),
+                  ]),
+                ),
               ),
           ],
         );
