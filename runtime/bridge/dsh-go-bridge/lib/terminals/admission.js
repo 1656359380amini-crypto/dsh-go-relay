@@ -66,7 +66,7 @@ export function createTerminalAdmission(readLimit) {
       for (const restore of providers.values()) restore();
       providers.clear();
       // Live handles keep their cleanup hook until their original owner closes
-      // them. Unloading the bridge does not terminate DSH-owned terminals.
+      // them. The gate never terminates them; provider dependency teardown can.
     },
   };
 }
@@ -95,5 +95,7 @@ export function mountTerminalAdmission(ctx) {
   });
   // Scanning existing providers covers future calls only. This mount does not
   // advertise Host terminal support or assert that earlier pending spawns are known.
+  // Mandatory provider injection can only become ready after the hook is installed.
+  ctx.provide('dshGoTerminalAdmission', admission);
   return admission;
 }

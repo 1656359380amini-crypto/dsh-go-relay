@@ -188,3 +188,11 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
+
+# Required dependency, not YAML order: the native provider's first activation
+# waits until the bridge has installed the shared spawn hook. This row is also
+# copied by rtbuild's shared-row overlay; hot changes do not recreate old fibers.
+- id: subprocess
+  name: '@deepseek-ai/dsh-subprocess-local'
+  inject:
+    - dshGoTerminalAdmission
