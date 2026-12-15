@@ -207,7 +207,7 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
       // DSH's route follows the channel: made when asked for, renewed with a new key.
       if (key.isNotEmpty &&
           (staged.contains(_dsh) || saved.dsh != null) &&
-          channelFitsDsh(saved.endpoints, saved.models)) {
+          channelFitsDsh(saved.endpoints, saved.models, preset: _preset)) {
         try {
           saved = await actions.giveToDsh(saved, key);
         } on Object {

@@ -36,9 +36,6 @@ typedef ChannelPreset = ({
   Map<String, String> endpoints,
   List<String> models,
   String? piProvider,
-
-  /// DSH signs in to this one itself: a second route to it would only confuse.
-  bool dshOwn,
 });
 
 const channelPresets = <ChannelPreset>[
@@ -48,7 +45,6 @@ const channelPresets = <ChannelPreset>[
     endpoints: {'anthropic': 'https://api.deepseek.com/anthropic', 'openai': 'https://api.deepseek.com'},
     models: ['deepseek-flash[1m]'],
     piProvider: 'deepseek',
-    dshOwn: true,
   ),
   (
     id: 'anthropic',
@@ -56,7 +52,6 @@ const channelPresets = <ChannelPreset>[
     endpoints: {'anthropic': 'https://api.anthropic.com'},
     models: [],
     piProvider: 'anthropic',
-    dshOwn: false,
   ),
   (
     id: 'openai',
@@ -64,27 +59,21 @@ const channelPresets = <ChannelPreset>[
     endpoints: {'responses': 'https://api.openai.com/v1', 'openai': 'https://api.openai.com/v1'},
     models: [],
     piProvider: 'openai',
-    dshOwn: false,
   ),
-  (id: 'gemini', name: 'Gemini', endpoints: {'gemini': ''}, models: [], piProvider: 'google', dshOwn: false),
+  (id: 'gemini', name: 'Gemini', endpoints: {'gemini': ''}, models: [], piProvider: 'google'),
   (
     id: 'kimi',
     name: 'Kimi',
     endpoints: {'anthropic': 'https://api.moonshot.cn/anthropic', 'openai': 'https://api.moonshot.cn/v1'},
     models: ['kimi-k3[1m]'],
     piProvider: 'moonshotai-cn',
-    dshOwn: false,
   ),
   (
     id: 'zhipu',
     name: '智谱 GLM',
-    endpoints: {
-      'anthropic': 'https://open.bigmodel.cn/api/anthropic',
-      'openai': 'https://open.bigmodel.cn/api/paas/v4',
-    },
+    endpoints: {'anthropic': 'https://open.bigmodel.cn/api/anthropic'},
     models: ['glm-5.4[1m]'],
-    piProvider: null,
-    dshOwn: false,
+    piProvider: 'zai-coding-cn',
   ),
   (
     id: 'openrouter',
@@ -92,7 +81,6 @@ const channelPresets = <ChannelPreset>[
     endpoints: {'openai': 'https://openrouter.ai/api/v1'},
     models: [],
     piProvider: 'openrouter',
-    dshOwn: false,
   ),
 ];
 
@@ -126,9 +114,11 @@ String _dshProtocol(ProviderApi api) => switch (api) {
   ProviderApi.openaiResponses => 'responses',
 };
 
-/// Whether DSH can be given [endpoints] as a route of its own.
+/// Whether DSH can be given the channel as a route of its own: an address of
+/// the person's own, whose models they named. A known service goes into DSH
+/// on its own channels page, which asks the service for its models.
 bool channelFitsDsh(Map<String, String> endpoints, List<String> models, {ChannelPreset? preset}) =>
-    preset?.dshOwn != true && dshApiOf(endpoints) != null && models.isNotEmpty;
+    preset == null && dshApiOf(endpoints) != null && models.isNotEmpty;
 
 /// What the App does to channels on the active Host. Each call opens its own
 /// agent channel; the listing is read again afterwards.

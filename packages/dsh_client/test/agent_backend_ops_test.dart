@@ -326,6 +326,33 @@ void main() {
     expect((await channel.preview('claude', 's3'))!.events, isEmpty);
   });
 
+  test('model channels: one key, who can use it and who does; changes name the channel, never the request', () async {
+    final (socket, channel) = fixture();
+    const row = {'id': 'deepseek', 'name': 'DeepSeek', 'endpoints': {'anthropic': 'https://api.deepseek.com/anthropic'},
+      'models': ['deepseek-chat'], 'keyTail': 'wxyz', 'piProvider': 'deepseek', 'dsh': 'custom-deepseek',
+      'fits': ['claude', 'acp:pi'], 'uses': ['claude']};
+    socket.result = {'channels': [row], 'targets': [
+      {'backend': 'claude', 'label': 'Claude Agent', 'installed': true, 'mode': 'one', 'account': 'missing'},
+      {'backend': 'acp:pi', 'label': 'Pi', 'installed': true, 'mode': 'many', 'account': 'unknown'}]};
+    final all = await channel.modelChannels();
+    final one = all.channels.single;
+    expect((one.keyTail, one.piProvider, one.dsh), ('wxyz', 'deepseek', 'custom-deepseek'));
+    expect([one.fits, one.uses], [{'claude', 'acp:pi'}, {'claude'}]);
+    expect(all.targets.map((t) => (t.backend, t.many, t.account)), [('claude', false, 'missing'), ('acp:pi', true, 'unknown')]);
+    expect(all.usedBy('claude')?.id, 'deepseek');
+    socket.result = {'channel': row};
+    await channel.saveModelChannel(name: 'DeepSeek', endpoints: one.endpoints, models: one.models, key: 'sk-test');
+    await channel.saveModelChannel(id: 'deepseek', name: 'DeepSeek', endpoints: one.endpoints);
+    await channel.useModelChannel('deepseek', 'acp:pi', on: true);
+    await channel.noteModelChannelDsh('deepseek', null);
+    await channel.removeModelChannel('deepseek');
+    expect(socket.sent.skip(1).map((r) => (r['op'], r['channelId'], r['key'], r['backend'], r['on'], r.containsKey('route'))), [
+      ('channel-save', null, 'sk-test', null, null, false), ('channel-save', 'deepseek', null, null, null, false),
+      ('channel-use', 'deepseek', null, 'acp:pi', true, false), ('channel-dsh', 'deepseek', null, null, null, true),
+      ('channel-remove', 'deepseek', null, null, null, false),
+    ]);
+  });
+
   test('outer request failures stay exceptions and never become successful operation results', () async {
     final (socket, channel) = fixture();
     socket.error = {'code': 'unsupported', 'message': 'host refused'};

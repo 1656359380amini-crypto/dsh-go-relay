@@ -773,26 +773,27 @@ class AgentChannel {
   /// The Host's model channels and the agents they can be handed to.
   Future<ModelChannels> modelChannels() async => ModelChannels.fromJson(await request('channels', {}));
 
-  /// Creates a channel (no [id]; [key] required) or changes one (a null [key] keeps the stored one). A change
-  /// reaches every agent that uses it.
+  /// Creates a channel (no [id]; [key] required) or replaces one whole: name, addresses, models and
+  /// [piProvider] as given, the stored key kept when [key] is null. A change reaches every agent that uses it.
   Future<ModelChannel> saveModelChannel({String? id, required String name, required Map<String, String> endpoints,
     List<String> models = const [], String? key, String? piProvider}) async => ModelChannel.fromJson(asMapOrEmpty(
       await request('channel-save', {
-        'id': ?id, 'name': name, 'endpoints': endpoints, 'models': models, 'key': ?key, 'piProvider': ?piProvider,
+        'channelId': ?id, 'name': name, 'endpoints': endpoints, 'models': models, 'key': ?key, 'piProvider': ?piProvider,
       }, timeout: const Duration(minutes: 2)))['channel']);
 
   /// Hands the channel to [backend], or takes it back. An agent that runs on one route switches to it; taken
   /// back, it returns to its account sign-in.
   Future<ModelChannel> useModelChannel(String id, String backend, {required bool on}) async => ModelChannel.fromJson(
-    asMapOrEmpty(await request('channel-use', {'id': id, 'backend': backend, 'on': on},
+    asMapOrEmpty(await request('channel-use', {'channelId': id, 'backend': backend, 'on': on},
       timeout: const Duration(minutes: 2)))['channel']);
 
   /// Forgets the channel, taking it back from every agent first.
-  Future<void> removeModelChannel(String id) => request('channel-remove', {'id': id}, timeout: const Duration(minutes: 2));
+  Future<void> removeModelChannel(String id) =>
+      request('channel-remove', {'channelId': id}, timeout: const Duration(minutes: 2));
 
   /// Records the DSH engine route the App also gave the channel to (null: none any more).
   Future<ModelChannel> noteModelChannelDsh(String id, String? route) async => ModelChannel.fromJson(
-    asMapOrEmpty(await request('channel-dsh', {'id': id, 'route': route}))['channel']);
+    asMapOrEmpty(await request('channel-dsh', {'channelId': id, 'route': route}))['channel']);
 
   /// Saves [key] (one already saved under [name] is replaced) and runs new sessions on it.
   /// An agy (Gemini) key has no [baseUrl] or [model].
