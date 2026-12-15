@@ -3,9 +3,8 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { createDiagnosticLog } from './diagnostic-log.js';
+import { claimHost, DEFAULT_DATA_ROOT } from './instance.js';
 import { AgentHub } from './agents/hub.js';
 import { dshMcpServers } from './agents/dsh-ask.js';
 import { AGENTS_CHANNEL_PATH, createAgentRoutes } from './agents/routes.js';
@@ -25,7 +24,7 @@ function send(res, status, body) {
 
 function error(res, status, code, message) { send(res, status, { error: { code, message } }); }
 
-export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = join(homedir(), '.dsh-go', 'agents'), logger } = {}) {
+export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = DEFAULT_DATA_ROOT, logger } = {}) {
   await mkdir(dataRoot, { recursive: true });
   const token = randomBytes(32).toString('base64url');
   const expected = Buffer.from(token);
@@ -41,7 +40,7 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
   const diagnosticLog = createDiagnosticLog(dataRoot, logger);
   const hub = new AgentHub({ dataRoot, logger: diagnosticLog, appVersion: VERSION, mcpServers: dshMcpServers });
   const routes = createAgentRoutes({ send, getHub: () => hub });
-  let closing;
+  let closing, release;
 
   const server = createServer((req, res) => {
     void handle(req, res).catch(() => {
@@ -71,6 +70,12 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
       send(res, 200, { name: 'dsh-go-agent-host', version: VERSION });
       return;
     }
+    // What `stop` asks for: a signal would end the process on Windows before it could tidy up.
+    if (url.pathname === '/shutdown' && req.method === 'POST') {
+      res.once('close', () => { void close().catch(() => {}); });
+      send(res, 202, {});
+      return;
+    }
     if (!await routes.handle(req, res, url.pathname, url)) error(res, 404, 'not-found', 'no such route');
   }
 
@@ -88,16 +93,22 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
   server.listen(port, host);
   await once(server, 'listening');
 
+  const close = () => closing ??= (async () => {
+    routes.dispose();
+    const stopped = new Promise((resolve, reject) => server.close(failure => failure ? reject(failure) : resolve()));
+    try { await Promise.all([hub.dispose().finally(() => diagnosticLog.close()), stopped]); }
+    finally { await release?.(); }
+  })();
+
   const address = server.address();
   const hostname = address.family === 'IPv6' ? `[${address.address}]` : address.address;
-  return {
-    url: `http://${hostname}:${address.port}/?token=${token}`,
-    close() {
-      return closing ??= (async () => {
-        routes.dispose();
-        const stopped = new Promise((resolve, reject) => server.close(failure => failure ? reject(failure) : resolve()));
-        await Promise.all([hub.dispose().finally(() => diagnosticLog.close()), stopped]);
-      })();
-    },
-  };
+  // Reached from this computer, where an address such as 0.0.0.0 is not one to connect to.
+  const local = { '0.0.0.0': '127.0.0.1', '::': '[::1]' }[address.address] ?? hostname;
+  try {
+    release = await claimHost(dataRoot, { v: 1, url: `http://${local}:${address.port}`, token, pid: process.pid, version: VERSION });
+  } catch (failure) {
+    await close();
+    throw failure;
+  }
+  return { url: `http://${hostname}:${address.port}/?token=${token}`, close };
 }

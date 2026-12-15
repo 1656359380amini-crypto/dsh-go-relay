@@ -23,6 +23,20 @@ dsh-go-agents serve --host 127.0.0.1 --port 0 --data /path/to/agents
 引导读取。每次启动生成新令牌。该地址属于登录凭据，不应写入共享日志。
 SIGTERM 和 SIGINT 会关闭连接、释放会话及后端进程，再退出。
 
+### 后台运行
+
+```sh
+dsh-go-agents start    # 放到后台运行；已经在跑就直接给出它的地址
+dsh-go-agents status   # 是否在运行，没有运行时退出码为 1
+dsh-go-agents stop     # 结束它和它管理的 agent
+```
+
+`start` 接受和 `serve` 相同的参数。关掉终端不影响它，但重启电脑后要重新启动。
+
+同一个数据目录只有一个 host。运行中的 host 把地址、令牌和进程号写在数据目录的
+`host.json`（0600），本机程序靠它找到 host；正常退出时删除，异常退出留下的文件
+由下一次启动接管。这个文件等同登录凭据，不要分享。
+
 自定义后端配置保存在 host 数据目录，重启后保留。各 CLI 的登录凭据仍由
 对应 CLI 自己保存，`--data` 不改变它们的凭据目录；host 重启不会自动重新登录。
 
