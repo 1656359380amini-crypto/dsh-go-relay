@@ -292,6 +292,21 @@ export class AgentHub {
     return result;
   }
 
+  /** A saved session's recent history read from disk: no agent starts and nothing here is kept. */
+  async preview(backendId, sessionId, { cwd, limit } = {}) {
+    const backend = (await this.#backends()).backends.get(backendId);
+    if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
+    if (backend.catalog?.preview === undefined) throw new AgentError('unsupported', `${backendId} cannot preview a saved session`);
+    const preview = await backend.catalog.preview(sessionId, { cwd, limit });
+    // null survives JSON; a session the backend cannot read is not an empty one.
+    if (preview === undefined) return null;
+    return {
+      events: preview.events.map(event => (IMAGE_EVENTS.has(event.type) && event.images?.length ? { ...event, images: event.images.map(imageOf) } : event)),
+      hasEarlier: preview.hasEarlier,
+    };
+  }
+
   /** The backend's own session catalog (resume picker), when it has one. */
   async sessions(backendId, { cwd, locale, cached = false, onRefresh, signal } = {}) {
     const backend = (await this.#backends()).backends.get(backendId);

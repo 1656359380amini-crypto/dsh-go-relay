@@ -97,6 +97,13 @@ export function createAgentCommands(hub, {
     async sessions(message) {
       return catalog(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang, cached: message.cached === true });
     },
+    async preview(message) {
+      const sessionId = str(message.sessionId, 512);
+      if (!sessionId) throw bad('sessionId is required');
+      const { limit } = message;
+      if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) throw bad('limit must be a positive integer');
+      return hub.preview(str(message.backend, 128) ?? '', sessionId, { cwd: folderOf(str(message.cwd)), limit });
+    },
     async install(message) {
       const backend = str(message.backend, 128) ?? '';
       return hub.install(backend, progress => push({ op: 'install-progress', backend, requestId: message.id, ...progress }));

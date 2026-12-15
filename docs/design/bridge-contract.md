@@ -75,6 +75,22 @@ ACP 重新检测期间可能暂时没有 catalog。此时 cached 请求仍回同
 
 省略 `cached` 仍每次现读。HTTP GET `/agent-backends/sessions` 与 Remote `agentBackends/call` 的 `sessions` 目前也保持现读；Remote watch 仍只接受已有 live key，不提供目录缓存推送。当前 Dart 客户端继续使用现有现读入口，WS 缓存字段不表示客户端已经接入刷新通知。
 
+#### 不启动 agent 的历史预览
+
+`{op:'preview',backend,sessionId,cwd?,limit?}` 从磁盘读一个已保存会话最近的历史：不启动 agent，不占活会话名额，也不进计费、回合状态和实时去重。`limit` 是正整数的事件预算，省略时由后端取 200；为了从一个完整回合开头给起，返回的事件可能略多于 `limit`。
+
+```json
+{"id":7,"op":"preview","backend":"claude","sessionId":"0b1c…","cwd":"/work/app","limit":200}
+{"id":7,"ok":true,"result":{"events":[{"type":"user.message","id":"u1","text":"…"}],"hasEarlier":true}}
+```
+
+- 有内容：`{events,hasEarlier}`。事件和 attach 快照里的历史同一口径，图片只带描述（`id`、宽高、类型），预览期间取不到图片本体。预览只含主线，子代理的事件不在里面。
+- 确认是空历史：`{"events":[],"hasEarlier":false}`。
+- 这个会话读不出来（文件不在、过大、格式不认识）：`"result":null`。和空历史是两回事，客户端此时应直接恢复会话。
+- 后端没有预览（ACP、DSH）：`unsupported`。`sessionId` 缺失、`limit` 不是正整数：`bad-request`。读文件出错：`failed`。
+
+客户端拿到真正恢复出来的历史后，整体替换预览，不做合并。
+
 ## App 执行主机通道
 
 本机 profile 启用上游 `@deepseek-ai/dsh-client-ui-exec-host` 套件，并将桥配置 `appExecHosts` 设为 `true`，才会把 App 保存的 SSH 电脑登记进上游 `execHosts`。桥默认不开启此通道；远程 DSH 仍沿用上游 SSH config provider。App 使用 `localConnectionProvider` 的 HTTP carrier，目标必须是 loopback；不会随当前选中的远程 DSH 连接发送手机主机列表。Android 与 OHOS 由 `app/lib/app.dart` 自动订阅 `app/lib/state/exec_host_bridge_state.dart` 的通道，iOS 不自动启用。通道随前台生命周期工作：进入 hidden/paused/detached 时关闭 WS 并收尾 App 持有的 SSH 作业，回前台重新握手、同步主机清单，不重放旧命令。OHOS 既有远程连接后台服务不为该通道保活；关闭 SSH 通道不证明远端进程已经退出。
