@@ -492,6 +492,17 @@ class AgentChatController extends Notifier<AgentChatView> {
     }
   }
 
+  /// [saved]'s recent history without starting its agent; null where the
+  /// Host has none to give (an agent that keeps no readable history, an older
+  /// Host, a file it cannot read), and the conversation is resumed instead.
+  Future<AgentSessionPreview?> _preview(AgentChannel channel, AgentConversation saved) async {
+    try {
+      return await channel.preview(_backend, saved.sessionId, cwd: saved.cwd.isEmpty ? null : saved.cwd);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Starts [saved]'s agent again on the Host, with its history.
   Future<AgentAttachment> _resume(AgentChannel channel, AgentConversation saved) =>
       channel.resume(_backend, saved.sessionId, cwd: saved.cwd.isEmpty ? null : saved.cwd, lang: _lang);
@@ -522,6 +533,19 @@ class AgentChatController extends Notifier<AgentChatView> {
             _sleep(saved);
           }
           return true;
+        }
+        if (wake == _Wake.unlessKept) {
+          // Nothing kept of it: the Host reads its history off the disk, and
+          // its agent stays asleep until there is something to tell it.
+          final preview = await _preview(channel, saved);
+          if (!ref.mounted || !identical(channel, _channel) || generation != _generation) return false;
+          if (preview != null && preview.events.isNotEmpty) {
+            _take(List.of(preview.events));
+            _unsaved = true;
+            _sleep(saved);
+            _save();
+            return true;
+          }
         }
         if (_events.isNotEmpty && !state.waking) state = _view(opening: true, waking: true);
         attachment = await _resume(channel, saved);

@@ -314,6 +314,18 @@ void main() {
     ]);
   });
 
+  test('a preview is the saved history; null says the Host could not read it, not that it is empty', () async {
+    final (socket, channel) = fixture();
+    socket.result = {'events': [{'type': 'user.message', 'id': 'u1', 'text': 'hi'}], 'hasEarlier': true};
+    final preview = await channel.preview('claude', 's1', cwd: '/work');
+    expect((preview!.events.single['id'], preview.hasEarlier), ('u1', true));
+    expect(socket.sent.single, {'id': 1, 'op': 'preview', 'backend': 'claude', 'sessionId': 's1', 'cwd': '/work'});
+    socket.result = null;
+    expect(await channel.preview('claude', 's2'), isNull);
+    socket.result = {'events': <Object?>[], 'hasEarlier': false};
+    expect((await channel.preview('claude', 's3'))!.events, isEmpty);
+  });
+
   test('outer request failures stay exceptions and never become successful operation results', () async {
     final (socket, channel) = fixture();
     socket.error = {'code': 'unsupported', 'message': 'host refused'};

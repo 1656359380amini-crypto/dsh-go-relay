@@ -474,6 +474,27 @@ class AgentAttachment {
   final List<JsonMap> events;
 }
 
+/// A saved session's recent history as the Host's disk has it, read without
+/// starting its agent.
+class AgentSessionPreview {
+  const AgentSessionPreview({required this.events, required this.hasEarlier});
+
+  factory AgentSessionPreview.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return AgentSessionPreview(
+      events: asListOrEmpty(map['events']).map(asMapOrEmpty).toList(growable: false),
+      hasEarlier: map['hasEarlier'] == true,
+    );
+  }
+
+  /// The same events an attachment's log would begin with; the main thread
+  /// only, and their images cannot be fetched until the session runs.
+  final List<JsonMap> events;
+
+  /// The session has older history the preview left out.
+  final bool hasEarlier;
+}
+
 /// How a submission went. [dropped]: the backend is sure it never ran it.
 class AgentSubmitReceipt {
   const AgentSubmitReceipt({required this.accepted, this.reason, this.dropped = false});
@@ -560,6 +581,19 @@ class AgentChannel {
           'lang': lang,
         }),
       );
+
+  /// [sessionId]'s recent history without starting its agent. Null when the
+  /// Host cannot read it: resuming it is the way to its history then. Throws
+  /// `unsupported` for a backend that keeps no readable history.
+  Future<AgentSessionPreview?> preview(String backend, String sessionId, {String? cwd, int? limit}) async {
+    final result = await request('preview', {
+      'backend': backend,
+      'sessionId': sessionId,
+      'cwd': ?cwd,
+      'limit': ?limit,
+    }, timeout: const Duration(seconds: 20));
+    return result == null ? null : AgentSessionPreview.fromJson(result);
+  }
 
   Future<AgentAttachment> attach(String key) async => AgentAttachment.fromJson(await request('attach', {'key': key}));
 
