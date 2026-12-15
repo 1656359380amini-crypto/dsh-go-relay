@@ -18,6 +18,7 @@ import '../../state/providers_state.dart' show normalizeProviderKey;
 import '../common/capsule_chip.dart';
 import '../common/discard_guard.dart';
 import '../common/field_paste.dart';
+import '../common/masked_text_controller.dart';
 import '../common/smooth_size.dart';
 import '../providers/provider_widgets.dart';
 import '../settings/settings_widgets.dart';
@@ -85,9 +86,8 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
   /// Null: 自定义.
   _Preset? _preset;
   final _url = TextEditingController();
-  final _key = TextEditingController();
+  final _key = MaskedTextController();
   final _model = TextEditingController();
-  var _obscure = true;
   var _saving = false;
   String? _urlError;
   String? _keyError;
@@ -291,7 +291,6 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
                           enabled: !_saving,
                           style: mono,
                           autocorrect: false,
-                          enableSuggestions: false,
                           textInputAction: TextInputAction.next,
                           onChanged: (_) {
                             if (_modelError != null) setState(() => _modelError = null);
@@ -328,7 +327,6 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
                           enabled: !_saving,
                           style: custom ? mono : mono.copyWith(color: scheme.onSurfaceVariant),
                           autocorrect: false,
-                          enableSuggestions: false,
                           keyboardType: TextInputType.url,
                           textInputAction: TextInputAction.next,
                           onChanged: (_) => setState(() => _urlError = null),
@@ -355,12 +353,8 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
                       child: TextField(
                         controller: _key,
                         enabled: !_saving,
-                        obscureText: _obscure,
-                        obscuringCharacter: '•',
                         autocorrect: false,
-                        enableSuggestions: false,
                         enableIMEPersonalizedLearning: false,
-                        keyboardType: TextInputType.visiblePassword,
                         onChanged: (_) {
                           if (_keyError != null) setState(() => _keyError = null);
                         },
@@ -371,9 +365,9 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
                           hintText: _keyOnly ? 'AIza…' : 'sk-…',
                           error: _keyError == null ? null : const SizedBox.shrink(),
                           suffixIcon: IconButton(
-                            tooltip: _obscure ? l10n.engineFieldShow : l10n.commonHide,
-                            icon: Icon(_obscure ? AppIcons.showSecret : AppIcons.hideSecret, size: 20),
-                            onPressed: () => setState(() => _obscure = !_obscure),
+                            tooltip: _key.masked ? l10n.engineFieldShow : l10n.commonHide,
+                            icon: Icon(_key.masked ? AppIcons.showSecret : AppIcons.hideSecret, size: 20),
+                            onPressed: () => setState(() => _key.masked = !_key.masked),
                           ),
                         ),
                       ),

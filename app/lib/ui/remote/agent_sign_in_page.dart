@@ -718,7 +718,6 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
               enabled: !_submitting,
               style: AppType.monoSmall(),
               autocorrect: false,
-              enableSuggestions: false,
               enableIMEPersonalizedLearning: false,
               keyboardType: TextInputType.url,
               textInputAction: TextInputAction.done,

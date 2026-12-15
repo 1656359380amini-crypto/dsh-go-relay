@@ -381,7 +381,6 @@ class _AddAgentSheetState extends State<_AddAgentSheet> {
                         enabled: !_saving,
                         style: AppType.mono(size: 15, color: scheme.onSurface, height: 1.4),
                         autocorrect: false,
-                        enableSuggestions: false,
                         // iOS would turn `--flag` into `—flag` and quotes into curly ones.
                         smartDashesType: SmartDashesType.disabled,
                         smartQuotesType: SmartQuotesType.disabled,

@@ -2,7 +2,8 @@
 // person's own), its key and models, then who runs on it. A new channel is
 // handed to the agents ticked once it is saved; an existing one's switches
 // act at once. The Host keeps the key; after saving only its last characters
-// come back. DSH keeps its keys itself, so it takes the channel only while
+// come back. An address of the person's own is asked which models it serves
+// as soon as it and the key are in; typing them is only the fallback. DSH keeps its keys itself, so it takes the channel only while
 // the key is typed here.
 
 import 'dart:async';
@@ -23,8 +24,10 @@ import '../common/capsule_chip.dart';
 import '../common/discard_guard.dart';
 import '../common/field_paste.dart';
 import '../common/list_page_row.dart';
+import '../common/masked_text_controller.dart';
 import '../common/smooth_size.dart';
 import '../features/feature_widgets.dart';
+import '../providers/provider_form_page.dart' show ModelPickerSheet, showModelPicker;
 import '../providers/provider_widgets.dart';
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
@@ -56,9 +59,25 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
   var _protocol = channelProtocols.first;
   final _name = TextEditingController();
   final _url = TextEditingController();
-  final _key = TextEditingController();
+  final _key = MaskedTextController();
+  final _urlFocus = FocusNode();
+  final _keyFocus = FocusNode();
+
+  /// The models the channel serves; an agent that runs on one route takes the first.
+  final _picked = ValueNotifier<List<String>>(const []);
+
+  /// Typed model names, when the service would not list any.
   final _models = TextEditingController();
-  var _obscure = true;
+
+  /// What the service lists; null before it is asked, or when it would not say.
+  List<String>? _listed;
+  String? _listFailure;
+  var _listing = false;
+
+  /// What the list, or the failure, in hand was asked with.
+  String? _listedFor;
+  Timer? _listTimer;
+  var _listRun = 0;
   var _saving = false;
   String? _urlError;
   String? _keyError;
@@ -71,7 +90,7 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
   /// An existing one: the switch that is being flipped.
   String? _busy;
 
-  late final Listenable _edits = Listenable.merge([_name, _url, _key, _models]);
+  late final Listenable _edits = Listenable.merge([_name, _url, _key, _picked]);
   late String _clean;
 
   bool get _new => _channel == null;
@@ -79,7 +98,7 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
   /// Several addresses that match no known service (made elsewhere): shown, not edited here.
   bool get _locked => !_new && _preset == null && _channel!.endpoints.length > 1;
 
-  String _signature() => jsonEncode([_preset?.id, _protocol, _name.text, _url.text, _key.text, _models.text]);
+  String _signature() => jsonEncode([_preset?.id, _protocol, _name.text, _url.text, _key.text, _picked.value]);
 
   @override
   void initState() {
@@ -92,13 +111,21 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
     } else {
       _preset = presetOf(channel);
       _name.text = channel.name;
-      _models.text = channel.models.join(', ');
+      _picked.value = channel.models;
       if (_preset == null && channel.endpoints.isNotEmpty) {
         _protocol = channel.endpoints.keys.first;
         _url.text = channel.endpoints.values.first;
       }
     }
     _clean = _signature();
+    // A typed address is asked once it is finished, not at every pause: a
+    // half-typed host would be sent the key.
+    for (final node in [_urlFocus, _keyFocus]) {
+      node.addListener(() {
+        if (!node.hasFocus) _listSoon();
+      });
+    }
+    _listSoon();
   }
 
   @override
@@ -107,25 +134,114 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
     _url.dispose();
     _key.dispose();
     _models.dispose();
+    _picked.dispose();
+    _urlFocus.dispose();
+    _keyFocus.dispose();
+    _listTimer?.cancel();
     super.dispose();
   }
 
   void _fill(ChannelPreset? preset) {
     _preset = preset;
-    _models.text = preset?.models.join(', ') ?? '';
+    _picked.value = preset?.models ?? const [];
+    _listed = null;
+    _listFailure = null;
+    _listedFor = null;
     _urlError = null;
     _modelError = null;
     _error = null;
     _settleStaged();
+    _listSoon();
   }
 
   Map<String, String> get _endpoints =>
       _preset?.endpoints ?? (_locked ? _channel!.endpoints : {_protocol: _url.text.trim()});
 
-  List<String> get _modelList => [
-    for (final part in _models.text.split(RegExp(r'[,，\n]')))
-      if (part.trim().isNotEmpty) part.trim(),
-  ];
+  List<String> get _modelList => _picked.value;
+
+  /// The service would not list its models: they are typed.
+  bool get _manual => _listFailure != null && !_listing;
+
+  /// What a model list would be asked with now; null while the form cannot ask.
+  String? get _listKey {
+    if (_preset != null) return null;
+    final endpoints = _endpoints;
+    final key = normalizeProviderKey(_key.text);
+    if (key.isEmpty && _new) return null;
+    for (final MapEntry(key: protocol, value: url) in endpoints.entries) {
+      if (url.isEmpty ? protocol != 'gemini' : Uri.tryParse(url)?.hasAuthority != true) return null;
+    }
+    return jsonEncode([endpoints, key]);
+  }
+
+  void _listSoon() {
+    _listTimer?.cancel();
+    final asked = _listKey;
+    if (asked != null && asked != _listedFor) _listTimer = Timer(Duration.zero, () => unawaited(_list()));
+  }
+
+  /// Asks the service, through the Host, which models it serves.
+  Future<void> _list({bool again = false}) async {
+    final asked = _listKey;
+    if (!mounted || asked == null || (!again && asked == _listedFor)) return;
+    final run = ++_listRun;
+    final key = normalizeProviderKey(_key.text);
+    setState(() {
+      _listing = true;
+      _listedFor = asked;
+    });
+    List<String>? listed;
+    String? failure;
+    try {
+      listed = await ref
+          .read(modelChannelActionsProvider)
+          .models(_endpoints, key: key.isEmpty ? null : key, id: key.isEmpty ? _channel?.id : null);
+    } on DshException catch (error) {
+      failure = error.message;
+    }
+    if (!mounted || run != _listRun) return;
+    setState(() {
+      _listing = false;
+      _listed = listed;
+      _listFailure = failure;
+      if (listed == null) {
+        _models.text = _picked.value.join(', ');
+        return;
+      }
+      _modelError = null;
+      if (_new) {
+        // Another service's models do not carry over; a short list is taken
+        // whole, a long one is the person's to choose from.
+        final kept = [..._picked.value.where(listed.contains)];
+        _picked.value = kept.isEmpty && listed.length <= ModelPickerSheet.shortList ? listed : kept;
+      }
+      _settleStaged();
+    });
+  }
+
+  Future<void> _choose() async {
+    final listed = _listed;
+    if (listed == null) return;
+    final before = _picked.value;
+    final chosen = await showModelPicker(
+      context,
+      // What was typed by hand before stays choosable.
+      candidates: [
+        for (final id in {...before, ...listed}) DiscoveredModel(id: id),
+      ],
+      added: const {},
+      picked: {...before},
+      confirmLabel: context.l10n.modelChannelModelsUse,
+    );
+    if (chosen == null || !mounted) return;
+    final ids = [for (final model in chosen) model.id];
+    setState(() {
+      // What was chosen before keeps its place, so the default stays first.
+      _picked.value = [...before.where(ids.contains), ...ids.where((id) => !before.contains(id))];
+      _modelError = null;
+      _settleStaged();
+    });
+  }
 
   String get _channelName => switch (_preset?.name ??
       (_name.text.trim().isNotEmpty ? _name.text.trim() : null) ??
@@ -170,20 +286,26 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
       selection: TextSelection.collapsed(offset: text.length),
     );
     setState(() => _keyError = null);
+    _listSoon();
   }
 
   Future<void> _save() async {
     final l10n = context.l10n;
     final key = normalizeProviderKey(_key.text);
     final custom = _preset == null && !_locked;
+    FocusManager.instance.primaryFocus?.unfocus();
+    // Saved straight from the keyboard: the service has not been asked yet.
+    if (custom && _modelList.isEmpty) await _list();
+    if (!mounted) return;
     setState(() {
       _keyError = _new && key.isEmpty ? l10n.agentApiKeyMissing : null;
       _urlError = custom && _protocol != 'gemini' && _url.text.trim().isEmpty ? l10n.agentApiKeyUrlInvalid : null;
-      _modelError = custom && _modelList.isEmpty ? l10n.agentEndpointModelsMissing : null;
+      _modelError = custom && _modelList.isEmpty
+          ? (_listed == null ? l10n.agentEndpointModelsMissing : l10n.modelChannelModelsPick)
+          : null;
       _error = null;
     });
     if (_keyError != null || _urlError != null || _modelError != null) return;
-    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _saving = true);
     final actions = ref.read(modelChannelActionsProvider);
     final staged = {..._staged};
@@ -361,6 +483,7 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
                                     _protocol = protocol;
                                     _settleStaged();
                                   });
+                                  _listSoon();
                                 },
                               ),
                           ],
@@ -372,10 +495,10 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
                         helper: _protocol == 'gemini' ? l10n.modelChannelGeminiUrlHint : null,
                         child: TextField(
                           controller: _url,
+                          focusNode: _urlFocus,
                           enabled: !_saving,
                           style: mono,
                           autocorrect: false,
-                          enableSuggestions: false,
                           keyboardType: TextInputType.url,
                           textInputAction: TextInputAction.next,
                           onChanged: (_) => setState(() {
@@ -425,13 +548,11 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
                       ),
                       child: TextField(
                         controller: _key,
+                        focusNode: _keyFocus,
                         enabled: !_saving,
-                        obscureText: _obscure,
-                        obscuringCharacter: '•',
                         autocorrect: false,
-                        enableSuggestions: false,
                         enableIMEPersonalizedLearning: false,
-                        keyboardType: TextInputType.visiblePassword,
+                        textInputAction: TextInputAction.done,
                         onChanged: (_) {
                           if (_keyError != null) setState(() => _keyError = null);
                         },
@@ -439,36 +560,58 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
                           hintText: 'sk-…',
                           error: _keyError == null ? null : const SizedBox.shrink(),
                           suffixIcon: IconButton(
-                            tooltip: _obscure ? l10n.engineFieldShow : l10n.commonHide,
-                            icon: Icon(_obscure ? AppIcons.showSecret : AppIcons.hideSecret, size: 20),
-                            onPressed: () => setState(() => _obscure = !_obscure),
+                            tooltip: _key.masked ? l10n.engineFieldShow : l10n.commonHide,
+                            icon: Icon(_key.masked ? AppIcons.showSecret : AppIcons.hideSecret, size: 20),
+                            onPressed: () => setState(() => _key.masked = !_key.masked),
                           ),
                         ),
                       ),
                     ),
                     // A known service's models are its own business; an address of the
-                    // person's own has to be told what it serves.
-                    if (custom || _locked)
+                    // person's own is asked what it serves.
+                    if (_preset == null)
                       FormFieldBlock(
                         label: l10n.agentEndpointModels,
-                        helper: l10n.agentEndpointModelsHint,
+                        helper: _manual
+                            ? l10n.modelChannelModelsManual(_listFailure!)
+                            : _modelList.length > 1
+                            ? l10n.modelChannelModelsDefaultHint
+                            : null,
                         error: _modelError,
-                        child: TextField(
-                          controller: _models,
-                          enabled: !_saving,
-                          style: mono,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          textInputAction: TextInputAction.done,
-                          onChanged: (_) => setState(() {
-                            _modelError = null;
-                            _settleStaged();
-                          }),
-                          decoration: InputDecoration(
-                            hintText: 'model-a, model-b',
-                            error: _modelError == null ? null : const SizedBox.shrink(),
-                          ),
-                        ),
+                        trailing: _listing
+                            ? null
+                            : _listed != null
+                            ? FormSmallButton(
+                                label: l10n.modelChannelModelsChoose,
+                                onPressed: _saving ? null : () => unawaited(_choose()),
+                              )
+                            : _manual
+                            ? FormSmallButton(
+                                label: l10n.commonRetry,
+                                onPressed: _saving ? null : () => unawaited(_list(again: true)),
+                              )
+                            : null,
+                        child: _manual
+                            ? TextField(
+                                controller: _models,
+                                enabled: !_saving,
+                                style: mono,
+                                autocorrect: false,
+                                textInputAction: TextInputAction.done,
+                                onChanged: (text) => setState(() {
+                                  _picked.value = [
+                                    for (final part in text.split(RegExp(r'[,，\n]')))
+                                      if (part.trim().isNotEmpty) part.trim(),
+                                  ];
+                                  _modelError = null;
+                                  _settleStaged();
+                                }),
+                                decoration: InputDecoration(
+                                  hintText: 'model-a, model-b',
+                                  error: _modelError == null ? null : const SizedBox.shrink(),
+                                ),
+                              )
+                            : _modelsView(context),
                       ),
                   ],
                 ),
@@ -539,6 +682,51 @@ class _ModelChannelPageState extends ConsumerState<ModelChannelPage> with FieldP
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// The chosen models as chips, the default one lit; before there are any,
+  /// what the form is waiting for.
+  Widget _modelsView(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final picked = _modelList;
+    final quiet = theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary);
+    if (picked.isNotEmpty) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final id in picked)
+            CapsuleChoiceChip(
+              label: id,
+              selected: id == picked.first,
+              onSelected: () {
+                if (_saving || id == picked.first) return;
+                Feel.tick();
+                setState(() => _picked.value = [id, ...picked.where((each) => each != id)]);
+              },
+            ),
+        ],
+      );
+    }
+    if (_listing) {
+      return Row(
+        children: [
+          const AgentRowSpinner(),
+          const SizedBox(width: 10),
+          Text(l10n.engineProviderFetchingModels, style: quiet),
+        ],
+      );
+    }
+    final listed = _listed;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text(
+        listed == null ? l10n.modelChannelModelsWait : l10n.modelChannelModelsFound(listed.length),
+        style: quiet,
       ),
     );
   }

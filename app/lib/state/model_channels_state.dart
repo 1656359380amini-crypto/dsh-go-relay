@@ -157,6 +157,18 @@ class ModelChannelActions {
     ),
   );
 
+  /// The models the service lists; the Host asks, with [key] or the saved channel's.
+  Future<List<String>> models(Map<String, String> endpoints, {String? key, String? id}) async {
+    final connection = _ref.read(activeConnectionProvider).value;
+    if (connection == null) throw const DshTransportException('not connected');
+    final channel = connection.client.openAgentChannel();
+    try {
+      return await channel.listChannelModels(endpoints, key: key, id: id);
+    } finally {
+      unawaited(channel.dispose());
+    }
+  }
+
   Future<ModelChannel> use(String id, String backend, {required bool on}) =>
       _host((channel) => channel.useModelChannel(id, backend, on: on));
 

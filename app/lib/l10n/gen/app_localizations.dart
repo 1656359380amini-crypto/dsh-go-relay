@@ -4064,6 +4064,48 @@ abstract class L10n {
   /// **'渠道已保存，但没能交给 {names}'**
   String modelChannelGiveFailed(String names);
 
+  /// No description provided for @modelChannelModelsWait.
+  ///
+  /// In zh, this message translates to:
+  /// **'填好地址和 Key 后自动获取'**
+  String get modelChannelModelsWait;
+
+  /// No description provided for @modelChannelModelsFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'找到 {count} 个模型，点「选择」挑要用的'**
+  String modelChannelModelsFound(int count);
+
+  /// No description provided for @modelChannelModelsChoose.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择'**
+  String get modelChannelModelsChoose;
+
+  /// No description provided for @modelChannelModelsUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'用这 {count} 个'**
+  String modelChannelModelsUse(int count);
+
+  /// No description provided for @modelChannelModelsDefaultHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'亮着的是默认模型，点别的可以换'**
+  String get modelChannelModelsDefaultHint;
+
+  /// No description provided for @modelChannelModelsManual.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能自动获取（{reason}），可以手动填模型名，多个用逗号隔开'**
+  String modelChannelModelsManual(String reason);
+
+  /// No description provided for @modelChannelModelsPick.
+  ///
+  /// In zh, this message translates to:
+  /// **'选一下要用的模型'**
+  String get modelChannelModelsPick;
+
   /// No description provided for @modelChannelRemove.
   ///
   /// In zh, this message translates to:

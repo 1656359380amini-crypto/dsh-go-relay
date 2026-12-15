@@ -313,6 +313,21 @@ Object? _answer(String op, Map<String, Object?> args) {
       };
     case 'channels':
       return _channels;
+    case 'channel-models':
+      return {
+        'models': [
+          'deepseek-ai/DeepSeek-V3',
+          'deepseek-ai/DeepSeek-R2',
+          'moonshotai/Kimi-K3',
+          'Qwen/Qwen3-Coder',
+          'Qwen/Qwen3-Max',
+          'THUDM/GLM-5.4',
+          'THUDM/GLM-5.4-Flash',
+          'MiniMaxAI/MiniMax-M3',
+          'baidu/ERNIE-5',
+          'stepfun/Step-3',
+        ],
+      };
     case 'api-keys':
       return {
         'backend': backend,
@@ -1067,6 +1082,19 @@ void main() {
             return ModelChannelPage(existing: all.channels.first, targets: all.targets);
           },
         ),
+      );
+      Route<void> customChannel() => MaterialPageRoute<void>(
+        builder: (_) {
+          final all = ModelChannels.fromJson(_channels);
+          return ModelChannelPage(existing: all.channels[2], targets: all.targets);
+        },
+      );
+      shot('6-channel-custom', overrides: _overrides, route: customChannel);
+      shot(
+        '6-channel-models',
+        overrides: _overrides,
+        route: customChannel,
+        act: (tester) => tester.tap(find.text('选择')),
       );
 
       // 5. A new chat

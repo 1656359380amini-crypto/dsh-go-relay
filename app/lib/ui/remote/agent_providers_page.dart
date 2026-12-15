@@ -41,6 +41,7 @@ import '../../state/model_channels_state.dart';
 import '../bots/bot_sheets.dart' show confirmDelete;
 import '../common/expand_reveal.dart';
 import '../common/list_page_row.dart';
+import '../common/masked_text_controller.dart';
 import '../common/smooth_size.dart';
 import '../common/status_chip.dart';
 import '../features/feature_kit.dart';
@@ -358,8 +359,7 @@ class _ProviderLoginPageState extends ConsumerState<_ProviderLoginPage> {
   String? _problem;
   Timer? _timer;
 
-  final _answer = TextEditingController();
-  var _obscure = true;
+  final _answer = MaskedTextController();
   var _submitting = false;
   String? _answerError;
 
@@ -459,7 +459,7 @@ class _ProviderLoginPageState extends ConsumerState<_ProviderLoginPage> {
             _asked = asked;
             _answer.clear();
             _answerError = null;
-            _obscure = true;
+            _answer.masked = job.prompt?.type == 'secret';
           }
         });
         // A sign-in with only a page to visit: there is nothing to read first.
@@ -714,13 +714,10 @@ class _ProviderLoginPageState extends ConsumerState<_ProviderLoginPage> {
         controller: _answer,
         enabled: !_submitting,
         autofocus: true,
-        obscureText: secret && _obscure,
-        obscuringCharacter: '•',
         style: AppType.mono(size: 15, color: scheme.onSurface, height: 1.4),
         autocorrect: false,
-        enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
-        keyboardType: secret ? TextInputType.visiblePassword : TextInputType.url,
+        keyboardType: secret ? TextInputType.text : TextInputType.url,
         textInputAction: TextInputAction.done,
         onChanged: (_) => setState(() => _answerError = null),
         onSubmitted: (value) {
@@ -731,9 +728,9 @@ class _ProviderLoginPageState extends ConsumerState<_ProviderLoginPage> {
           error: _answerError == null ? null : const SizedBox.shrink(),
           suffixIcon: secret
               ? IconButton(
-                  tooltip: _obscure ? l10n.engineFieldShow : l10n.commonHide,
-                  icon: Icon(_obscure ? AppIcons.showSecret : AppIcons.hideSecret, size: 20),
-                  onPressed: () => setState(() => _obscure = !_obscure),
+                  tooltip: _answer.masked ? l10n.engineFieldShow : l10n.commonHide,
+                  icon: Icon(_answer.masked ? AppIcons.showSecret : AppIcons.hideSecret, size: 20),
+                  onPressed: () => setState(() => _answer.masked = !_answer.masked),
                 )
               : null,
         ),

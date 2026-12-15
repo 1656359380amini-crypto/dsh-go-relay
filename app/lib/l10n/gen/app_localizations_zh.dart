@@ -2176,6 +2176,33 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get modelChannelModelsWait => '填好地址和 Key 后自动获取';
+
+  @override
+  String modelChannelModelsFound(int count) {
+    return '找到 $count 个模型，点「选择」挑要用的';
+  }
+
+  @override
+  String get modelChannelModelsChoose => '选择';
+
+  @override
+  String modelChannelModelsUse(int count) {
+    return '用这 $count 个';
+  }
+
+  @override
+  String get modelChannelModelsDefaultHint => '亮着的是默认模型，点别的可以换';
+
+  @override
+  String modelChannelModelsManual(String reason) {
+    return '没能自动获取（$reason），可以手动填模型名，多个用逗号隔开';
+  }
+
+  @override
+  String get modelChannelModelsPick => '选一下要用的模型';
+
+  @override
   String get modelChannelRemove => '删除渠道';
 
   @override

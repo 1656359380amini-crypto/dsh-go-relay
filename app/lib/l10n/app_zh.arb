@@ -1340,6 +1340,34 @@
       }
     }
   },
+  "modelChannelModelsWait": "填好地址和 Key 后自动获取",
+  "modelChannelModelsFound": "找到 {count} 个模型，点「选择」挑要用的",
+  "@modelChannelModelsFound": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "modelChannelModelsChoose": "选择",
+  "modelChannelModelsUse": "用这 {count} 个",
+  "@modelChannelModelsUse": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "modelChannelModelsDefaultHint": "亮着的是默认模型，点别的可以换",
+  "modelChannelModelsManual": "没能自动获取（{reason}），可以手动填模型名，多个用逗号隔开",
+  "@modelChannelModelsManual": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "modelChannelModelsPick": "选一下要用的模型",
   "modelChannelRemove": "删除渠道",
   "modelChannelRemoveBody": "会从正在用它的 Agent 那里一并拿走，它们回到账号登录。",
   "agentSettingsChannels": "模型渠道",
