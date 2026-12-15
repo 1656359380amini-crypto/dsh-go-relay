@@ -374,6 +374,46 @@ models.json 里写成：
 
 后端列表里 `acp:pi` 行带 `loginInSession:false`：pi-acp 会话内的登录只有「在终端里启动 pi」，App 做不到，`/login` 改开主机登录页。`acp:pi` 不进 `apiKey:{id,name}`（没有当前 Key）。
 
+## 外部 Agent 模型渠道
+
+一个 API Key 只填一次，交给能用它的各个 Agent。主机上有一份渠道登记（`<数据根>/model-channels.json`，0600，临时文件改名写入）：每个渠道有 `id`、`name`、按协议分的地址 `endpoints`、模型 id 列表 `models`，可选的 pi 内置提供方 `piProvider`，可选的 `dsh`（App 也把它给了 DSH 引擎的哪条路由，只记不管；引擎的路由由 App 经引擎自己管）。Key 存 DSH 凭据库，引用 `CHANNEL_DSH_GO_CHANNEL_<ID>_TOKEN`，回执只有末四位 `keyTail`。
+
+协议：`anthropic`（Anthropic Messages）、`openai`（OpenAI Chat Completions）、`responses`（OpenAI Responses）、`gemini`（Gemini API；空地址 `''` 表示 Google 官方）。
+
+| op | 输入 | result |
+|---|---|---|
+| `channels` | | `{channels:[C],targets:[T]}` |
+| `channel-save` | `channelId?,name,endpoints,models?,key?,piProvider?` | `{channel:C}`；无 `channelId` 新建（必须带 `key`），有则编辑：`name/endpoints/models/piProvider` 整体替换，不带 `key` 保留原 Key |
+| `channel-use` | `channelId,backend,on:boolean` | `{channel:C}` |
+| `channel-remove` | `channelId` | `{}` |
+| `channel-dsh` | `channelId,route:string\|null` | `{channel:C}` |
+
+渠道 id 字段叫 `channelId`，不叫 `id`：`id` 是 Agent channel 请求自己的。
+
+- `C = {id,name,endpoints:{anthropic?,openai?,responses?,gemini?},models:[string],keyTail,piProvider?,dsh?,fits:[backend],uses:[backend]}`
+- `T = {backend,label,installed,mode:'one'|'many',account}`，依次 `claude`、`codex`、`acp:agy`、`acp:pi`。`installed`、`account`（`ok|missing|unknown`）取后端列表上次检测的结果；没检测过时 `installed` 只在 PATH 里找可执行文件，`account` 为 `unknown`。列出渠道不启动任何 Agent。
+
+`fits`（哪些 Agent 能用）由协议决定：`claude` 要 `anthropic`，`codex` 要 `responses`，`acp:agy` 要 `gemini:''`（agy 不能指到别处）；`acp:pi`：渠道带 `piProvider` 且 pi 说这个提供方可以只填 Key 登录时，走 pi 自己的 api_key 登录；否则有任一地址且至少一个模型时作为自定义端点（协议优先 `openai`，其次 `anthropic`、`responses`、`gemini`；`gemini:''` 用 `https://generativelanguage.googleapis.com/v1beta`）。要判断 `piProvider` 时主机运行一次 pi 登录助手的 `list`（结果缓存到下次 pi 登录/登出）；pi 没装或助手读不出时先算能用，开启时再报错。
+
+`channel-use` 开启即写进该 Agent 自己的存储，会话怎么启动不变：
+- `claude`、`codex`、`acp:agy`（`mode:'one'`，一次一条路由）：成为它的当前 Key（同 `api-key-save`，模型取渠道第一个模型）；关闭时删掉这一行，回到账号登录。当前 Key 就是这个渠道时它才算「在用」。
+- `acp:pi`（`mode:'many'`）：内置提供方走 pi 的 api_key 登录（主机代答 Key 提示，Key 写进 pi 的 `auth.json`，`$`/`!` 按 pi 的写法转义）；提供方还要问别的（如账号 ID、认证方式）时不存任何东西，报 `channel-unfit`，此后该渠道不再算适合 pi。自定义端点写 `models.json` 的 `dsh-go-<id>`。关闭即登出该提供方 / 删除端点。
+- 「在用」每次都从各 Agent 的存储读出（按登记推出的原生 id 匹配；pi 内置提供方还要 Key 一致），不另存状态。
+
+改 Key、地址或模型会重新写进所有在用的 Agent（不再适合的就撤掉）；删除渠道先从所有 Agent 撤掉。`api-keys` 系列旧 op 照常工作；列出渠道时，各 Agent 存储里登记不认识的行（Claude/Codex 渠道、agy Key、pi 的 `dsh-go-*` 端点）收编成渠道，服务（主机名）和 Key 都相同的几行合成一个渠道，原生 id 不同的记在登记里；pi 内置提供方的凭据（可能是账号登录）不收编。
+
+错误码：`unknown-channel`；`channel-unfit`（该 Agent 用不了）；`not-installed`（走 pi 登录但 pi 没装）；地址、Key 的校验和其余错误码同 `api-key-save`（`bad-request`、`api-key-invalid`、`api-key-url-invalid`、`api-key-store-failed`）；重名报 `bad-request`。
+
+```json
+{"op":"channel-save","name":"DeepSeek","endpoints":{"anthropic":"https://api.deepseek.com/anthropic","openai":"https://api.deepseek.com"},"models":["deepseek-chat"],"piProvider":"deepseek","key":"sk-…"}
+→ {"channel":{"id":"deepseek","name":"DeepSeek","endpoints":{"anthropic":"https://api.deepseek.com/anthropic","openai":"https://api.deepseek.com"},"models":["deepseek-chat"],"keyTail":"wxyz","piProvider":"deepseek","fits":["claude","acp:pi"],"uses":[]}}
+{"op":"channel-use","channelId":"deepseek","backend":"acp:pi","on":true}
+→ {"channel":{…,"uses":["acp:pi"]}}
+{"op":"channels"}
+→ {"channels":[{"id":"deepseek",…,"uses":["acp:pi"]},{"id":"gemini","name":"Gemini","endpoints":{"gemini":""},"models":[],"keyTail":"oooo","fits":["acp:agy"],"uses":[]}],
+   "targets":[{"backend":"claude","label":"Claude Agent","installed":true,"mode":"one","account":"ok"},{"backend":"codex","label":"Codex","installed":true,"mode":"one","account":"missing"},{"backend":"acp:agy","label":"Antigravity","installed":false,"mode":"one","account":"unknown"},{"backend":"acp:pi","label":"Pi","installed":true,"mode":"many","account":"unknown"}]}
+```
+
 ## 外部 Agent 文件附件
 
 App 给一个 live 会话发文件：`{op:'put-file', key, name, data}`，`data` 是 base64。文件写进该会话 cwd 下的 `.dsh-go/uploads/`（首次会在 `.dsh-go/` 放一个内容为 `*` 的 `.gitignore`），回 `{path}`；App 在消息末尾按行附上 `Attached file: <path>`，agent 按路径读。

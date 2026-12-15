@@ -33,6 +33,7 @@ import { AgentError } from './errors.js';
 import { createHandoff } from './handoff.js';
 import { decodeImages, imageLimits, StagedImages } from './image-input.js';
 import { AgentLogin } from './login.js';
+import { CHANNEL_TARGETS, ModelChannels } from './channels.js';
 import { SessionCost } from './session-cost.js';
 import { SessionSettings } from './session-settings.js';
 import { FileUploads } from './file-upload.js';
@@ -93,6 +94,8 @@ export class AgentHub {
   #load;
   #mcpServers;
   #mcpKeys = new Map(); // hub key -> the MCP key its reopened sessions keep
+  #channels;
+  #channelOps = Promise.resolve(); // one channel change at a time: each reads, then writes, several stores
   #disposed = false;
 
   /** `mcpServers(cwd, key)`: MCP servers a session opened in `cwd` gets (ask_dsh); `key` survives reopening it in this hub. */
@@ -254,6 +257,51 @@ export class AgentHub {
     this.#detected.delete(backendId);
     this.#catalogs.delete(backendId);
     return result;
+  }
+
+  /** Model channels (channels.js) and the agents they can go to, as detection last saw them; nothing is started. */
+  async channels() {
+    return this.#channelOp(async (channels, backends) => ({
+      channels: await channels.list(),
+      targets: CHANNEL_TARGETS.map(id => {
+        const detection = this.#detected.get(id)?.detection;
+        return {
+          backend: id, label: backends.get(id).descriptor.label, installed: detection?.installed ?? this.#login.installed(id),
+          mode: id === 'acp:pi' ? 'many' : 'one', account: detection?.auth ?? 'unknown',
+        };
+      }),
+    }));
+  }
+
+  saveChannel(raw) { return this.#changeChannels(channels => channels.save(raw)); }
+
+  useChannel(id, backendId, on) { return this.#changeChannels(channels => channels.use(id, backendId, on)); }
+
+  removeChannel(id) { return this.#changeChannels(channels => channels.remove(id)); }
+
+  channelDsh(id, route) { return this.#channelOp(channels => channels.dsh(id, route)); }
+
+  #channelOp(run) {
+    const op = this.#channelOps.then(async () => {
+      const { module, backends } = await this.#backends();
+      this.#channels ??= new ModelChannels({
+        module, file: join(this.#dataRoot, 'model-channels.json'), dirOf: id => this.#dataDir(id), debug: this.#debug, login: this.#login,
+      });
+      return run(this.#channels, backends);
+    });
+    this.#channelOps = op.catch(() => {});
+    return op;
+  }
+
+  /** Detection read the routes a change may replace. */
+  async #changeChannels(run) {
+    try { return await this.#channelOp(run); }
+    finally {
+      for (const id of CHANNEL_TARGETS) {
+        this.#detected.delete(id);
+        this.#catalogs.delete(id);
+      }
+    }
   }
 
   /** Each backend owns one install job; joining callers share only that job's progress. */
@@ -741,7 +789,7 @@ export class AgentHub {
     this.#catalogs.clear();
     clearInterval(this.#reaper);
     this.#stopInstall.abort();
-    await Promise.all([this.#opening, this.#settings.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
+    await Promise.all([this.#opening, this.#channelOps, this.#settings.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
     await Promise.all([...this.#uncleaned].map(staged => staged.dispose()));
     const loaded = await this.#module?.catch(() => undefined);

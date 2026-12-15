@@ -239,6 +239,7 @@ export class AgentLogin {
   #jobs = new Map(); // backend -> its latest login
   #checks = new Set();
   #piList; // pi's latest providers, for views between two listings
+  #piAsksMore = new Set(); // providers whose key login asked for more than the key
   #onComplete;
   #bundledClaude;
   #stop = new AbortController();
@@ -246,6 +247,11 @@ export class AgentLogin {
   constructor({ onComplete, bundledClaude } = {}) {
     this.#onComplete = onComplete;
     this.#bundledClaude = bundledClaude;
+  }
+
+  /** Whether the CLI is on this host, found without running it. */
+  installed(backend) {
+    try { return Boolean(commandOf(backend, this.#bundledClaude)); } catch { return false; }
   }
 
   async auth(backend, action, loginId, force = false, code = undefined, provider = undefined, type = undefined) {
@@ -405,14 +411,7 @@ export class AgentLogin {
       const job = this.#jobs.get('acp:pi');
       if (job === undefined || job.id !== loginId) throw new AgentError('auth-flow-not-found', 'this login is no longer current');
       if (action === 'submit') await this.#piAnswer(job, code);
-      if (action === 'cancel' && job.state === 'waiting') {
-        job.cancelled = true;
-        // The helper cancels pi's login when its input ends; a flow deaf to that is stopped.
-        job.child.stdin.end();
-        const deaf = setTimeout(job.stop, STOP_GRACE_MS * 5);
-        await job.done;
-        clearTimeout(deaf);
-      }
+      if (action === 'cancel' && job.state === 'waiting') await this.#piCancel(job);
       return piView(this.#piList ??= await this.#piListing(entry), job);
     }
     if (action === 'status') {
@@ -441,6 +440,43 @@ export class AgentLogin {
     const job = this.#piStart(entry, provider, method);
     await Promise.race([job.step, job.done]);
     return piView(this.#piList, job);
+  }
+
+  async #piCancel(job) {
+    job.cancelled = true;
+    // The helper cancels pi's login when its input ends; a flow deaf to that is stopped.
+    job.child.stdin.end();
+    const deaf = setTimeout(job.stop, STOP_GRACE_MS * 5);
+    await job.done;
+    clearTimeout(deaf);
+  }
+
+  /** The providers pi signs in to with a key alone, as far as this host knows; undefined when it cannot tell. */
+  async piKeyProviders() {
+    let entry;
+    try { entry = commandOf('acp:pi').at(-1); } catch { return undefined; }
+    this.#piList ??= await this.#piListing(entry);
+    if (this.#piList.auth === 'unknown') return undefined;
+    return new Set(this.#piList.providers.filter(row => row.apiKey && !this.#piAsksMore.has(row.id)).map(row => row.id));
+  }
+
+  /**
+   * pi's own API key login for `provider`, answered with `key`: false, and
+   * nothing stored, when the provider asks for more than the key.
+   */
+  async piApiKey(provider, key) {
+    const entry = commandOf('acp:pi').at(-1);
+    if (unfinished(this.#jobs.get('acp:pi'))) throw new AgentError('auth-busy', 'acp:pi is already signing in');
+    const job = this.#piStart(entry, provider, 'api_key');
+    await Promise.race([job.step, job.done]);
+    if (job.prompt?.type === 'secret') await this.#piAnswer(job, key);
+    if (job.state === 'waiting') {
+      await this.#piCancel(job);
+      this.#piAsksMore.add(provider);
+      return false;
+    }
+    if (job.state === 'failed') throw new AgentError('auth-command-failed', job.error);
+    return true;
   }
 
   /** Answers the current prompt, then waits for the next step or the end. */
