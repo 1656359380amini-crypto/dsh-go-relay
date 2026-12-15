@@ -1,12 +1,13 @@
 // The side panel while an external agent's conversation is open (Claude Code,
 // Codex, an ACP agent) instead of a DSH one: the agent's mark and name, 信息,
-// then 进度, 子代理 and 改动 once the conversation has any, the shortcuts at the
-// foot. Made of [ConversationPanel]'s parts; nothing in it reads the DSH
+// then 进度 (the goal, the to-do list, the plans put up for approval), 子代理
+// (as a tree, with what they told each other) and 改动 once the conversation
+// has any, 用量 once the agent reports any, the shortcuts at the foot. Made of [ConversationPanel]'s parts; nothing in it reads the DSH
 // conversation behind it.
 //
 // ```
 //   [✳] Claude Code                     ◷  ✎
-//   (ⓘ 信息) (☑ 进度) (⑂ 子代理) (± 改动)
+//   (ⓘ 信息) (☑ 进度) (⑂ 子代理) (± 改动) (◔ 用量)
 //
 //     把登录迁到新接口
 //     共 3 轮 · 进行中
@@ -42,6 +43,7 @@ import '../../state/quick_panel_state.dart';
 import '../../state/session_search.dart' show folderLabel;
 import '../../state/workspaces_state.dart';
 import '../agents/agent_widgets.dart' show AgentRow;
+import '../chat/agent/agent_cards.dart' show AgentPlanWell;
 import '../chat/agent/agent_handoff_sheet.dart';
 import '../chat/agent/agent_history_sheet.dart';
 import '../chat/agent/agent_lane_page.dart';
@@ -57,6 +59,7 @@ import '../chat/turn_summary.dart' show FileChange, sessionChangesOf;
 import '../chat/usage_sheet.dart' show formatPercent, formatTokens;
 import '../chat/widgets/live_clock.dart';
 import '../common/fade_in.dart';
+import '../features/feature_format.dart' show formatWhen;
 import '../common/list_page_row.dart';
 import '../common/page_hero.dart' show HeroStat;
 import '../common/sheet_title_bar.dart';
@@ -101,6 +104,7 @@ class AgentConversationPanel extends ConsumerWidget {
   static const progress = 'progress';
   static const subagents = 'subagents';
   static const changes = 'changes';
+  static const usage = 'usage';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -117,11 +121,20 @@ class AgentConversationPanel extends ConsumerWidget {
     final goal = view.transcript.goal;
     // Newest first.
     final lanes = view.transcript.lanes.values.toList().reversed.toList();
+    final plans = view.transcript.plans.reversed.toList();
+    final transcript = view.transcript;
+    final hasUsage =
+        transcript.contextMax != null ||
+        transcript.rateLimits.isNotEmpty ||
+        transcript.cost != null ||
+        (view.started && view.capabilities.context);
     final panes = [
       (id: info, icon: AppIcons.info, label: l10n.shellPanelOverview),
-      if (goal != null || todos.isNotEmpty) (id: progress, icon: AppIcons.todo, label: l10n.hubTabProgress),
+      if (goal != null || todos.isNotEmpty || plans.isNotEmpty)
+        (id: progress, icon: AppIcons.todo, label: l10n.hubTabProgress),
       if (lanes.isNotEmpty) (id: subagents, icon: AppIcons.subagents, label: l10n.hubTabSubagents),
       if (files.isNotEmpty) (id: changes, icon: AppIcons.diff, label: l10n.hubTabChanges),
+      if (hasUsage) (id: usage, icon: AppIcons.chart, label: l10n.activityUsage),
     ];
     final picked = ref.watch(agentPaneProvider);
     final pane = panes.any((p) => p.id == picked) ? picked : info;
@@ -146,8 +159,12 @@ class AgentConversationPanel extends ConsumerWidget {
         ? const <DrawerDestination>[]
         : ref.watch(quickPanelProvider.select((p) => p.items));
     final body = switch (pane) {
-      progress => _ProgressPane(goal: goal, todos: todos),
-      subagents => _SubagentsPane(lanes: lanes),
+      progress => _ProgressPane(goal: goal, todos: todos, plans: plans),
+      subagents => _SubagentsPane(transcript: transcript),
+      usage => ListView(
+        padding: _paneListPadding,
+        children: [AgentUsageBody(inset: 16, onCompacting: toChat)],
+      ),
       changes => ChangesList(files: files, lastTurn: changesLastTurn(files, view.turns), padding: _paneListPadding),
       _ => _Overview(
         view: view,
@@ -824,10 +841,13 @@ class _Subagents extends StatelessWidget {
 const _paneListPadding = EdgeInsets.only(top: 4, bottom: 16);
 
 class _ProgressPane extends StatelessWidget {
-  const _ProgressPane({required this.goal, required this.todos});
+  const _ProgressPane({required this.goal, required this.todos, required this.plans});
 
   final AgentGoal? goal;
   final List<TodoItem> todos;
+
+  /// Newest first.
+  final List<AgentPlan> plans;
 
   @override
   Widget build(BuildContext context) {
@@ -841,6 +861,7 @@ class _ProgressPane extends StatelessWidget {
           meta: _goalMeta(context.l10n, goal),
         ),
       if (todos.isNotEmpty) TodoListSection(todos: todos),
+      for (final plan in plans) _PlanCard(key: ValueKey(plan.id), plan: plan, latest: plan == plans.first),
     ];
     return ListView(
       padding: _paneListPadding,
@@ -855,34 +876,128 @@ class _ProgressPane extends StatelessWidget {
 }
 
 class _SubagentsPane extends StatelessWidget {
-  const _SubagentsPane({required this.lanes});
+  const _SubagentsPane({required this.transcript});
 
-  final List<AgentLane> lanes;
+  final AgentTranscript transcript;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: _paneListPadding,
-    children: [
-      ListPageCard(
-        title: context.l10n.botsSubagentCount(lanes.length),
-        children: [
-          for (final (i, lane) in lanes.indexed)
-            FadeSlideIn(
-              index: i,
-              child: _LaneRow(lane: lane),
-            ),
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    // Each subagent under the one that sent it out; the newest of the main
+    // agent's first.
+    final families = <List<({AgentLane lane, int indent})>>[];
+    for (final row in transcript.laneTree) {
+      row.indent == 0 ? families.add([row]) : families.last.add(row);
+    }
+    final rows = [for (final family in families.reversed) ...family];
+    final relays = transcript.relays.reversed.toList();
+    final names = {
+      for (final lane in transcript.lanes.values) ?lane.agentId: lane.kind ?? goalHeadline(lane.description),
+    };
+    String who(String? id) => id == null ? l10n.agentRelayMain : names[id] ?? id;
+    return ListView(
+      padding: _paneListPadding,
+      children: [
+        ListPageCard(
+          title: l10n.botsSubagentCount(rows.length),
+          children: [
+            for (final (i, row) in rows.indexed)
+              FadeSlideIn(
+                index: i,
+                child: _LaneRow(lane: row.lane, indent: row.indent),
+              ),
+          ],
+        ),
+        if (relays.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          ListPageCard(
+            title: l10n.agentRelaysTitle,
+            children: [
+              for (final relay in relays)
+                ListPageRow(
+                  icon: AppIcons.steer,
+                  title: relay.text.isEmpty ? '${who(relay.from)} → ${who(relay.to)}' : relay.text,
+                  titleMaxLines: 3,
+                  subtitle: [
+                    if (relay.text.isNotEmpty) '${who(relay.from)} → ${who(relay.to)}',
+                    ?_relayState(l10n, relay.state),
+                  ].join(' · '),
+                  chevron: false,
+                ),
+            ],
+          ),
         ],
-      ),
-    ],
-  );
+      ],
+    );
+  }
+}
+
+String? _relayState(L10n l10n, String state) => switch (state) {
+  'issued' || 'queued' => l10n.agentRelaySent,
+  'delivered' => l10n.agentRelayDelivered,
+  'held' => l10n.agentRelayHeld,
+  'refused' => l10n.agentRelayRefused,
+  'expired' => l10n.agentRelayExpired,
+  _ => null,
+};
+
+/// A plan the agent put up for approval: when, whether it still waits, and
+/// its text (the latest one open, older ones folded).
+class _PlanCard extends StatefulWidget {
+  const _PlanCard({super.key, required this.plan, required this.latest});
+
+  final AgentPlan plan;
+  final bool latest;
+
+  @override
+  State<_PlanCard> createState() => _PlanCardState();
+}
+
+class _PlanCardState extends State<_PlanCard> {
+  late bool _shown = widget.latest;
+  var _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final plan = widget.plan;
+    return ListPageCard(
+      title: widget.latest ? l10n.agentPlansTitle : null,
+      children: [
+        ListPageRow(
+          icon: AppIcons.planMode,
+          title: goalHeadline(plan.text.replaceFirst(RegExp(r'^\s*#+\s*'), '')),
+          subtitle: [if (plan.open) l10n.agentPlanOpen, if (plan.time case final at?) formatWhen(at)].join(' · '),
+          chevron: false,
+          trailing: Icon(_shown ? AppIcons.collapse : AppIcons.expand, size: 18),
+          onTap: () {
+            Feel.tick();
+            setState(() => _shown = !_shown);
+          },
+        ),
+        if (_shown)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _expanded ? null : () => setState(() => _expanded = true),
+              child: AgentPlanWell(text: plan.text, expanded: _expanded),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// A subagent: what it was asked, how it is doing, what it has used; it opens
 /// its own conversation.
 class _LaneRow extends StatelessWidget {
-  const _LaneRow({required this.lane});
+  const _LaneRow({required this.lane, this.indent = 0});
 
   final AgentLane lane;
+
+  /// How deep under the subagent that sent it out.
+  final int indent;
 
   @override
   Widget build(BuildContext context) {
@@ -903,18 +1018,21 @@ class _LaneRow extends StatelessWidget {
     ];
     final title = goalHeadline(lane.description);
     final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary);
-    return AgentRow(
-      name: lane.kind ?? title,
-      title: title.isEmpty ? l10n.agentLaneTitle : title,
-      subtitle: Text(
-        facts.isEmpty ? lane.kind ?? state : facts.join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style == null ? null : AppType.tabular(style),
+    return Padding(
+      padding: EdgeInsets.only(left: 20.0 * indent.clamp(0, 3)),
+      child: AgentRow(
+        name: lane.kind ?? title,
+        title: title.isEmpty ? l10n.agentLaneTitle : title,
+        subtitle: Text(
+          facts.isEmpty ? lane.kind ?? state : facts.join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style == null ? null : AppType.tabular(style),
+        ),
+        tone: tone,
+        stateLabel: state,
+        onTap: () => Navigator.of(context).push(AgentLanePage.route(lane.callId)),
       ),
-      tone: tone,
-      stateLabel: state,
-      onTap: () => Navigator.of(context).push(AgentLanePage.route(lane.callId)),
     );
   }
 }

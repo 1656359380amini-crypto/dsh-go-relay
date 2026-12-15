@@ -648,6 +648,78 @@ AgentChatView _talk({String mode = 'default', double fiveHour = 0.42}) => _sessi
 );
 AgentChatView _running() => _sessionView(_runningEvents(), mode: 'bypassPermissions');
 
+/// A busier run: a plan that was approved, a team of subagents that send out
+/// their own and tell each other things.
+List<Map<String, Object?>> _teamEvents() {
+  Map<String, Object?> start(String call, String agent, String what, {String? parent, int depth = 1}) => {
+    'type': 'subagent.start',
+    'agentId': agent,
+    'parentCallId': call,
+    'description': what,
+    'kind': agent,
+    'model': 'haiku',
+    'parentAgentId': ?parent,
+    'depth': depth,
+    'time': _at(40),
+  };
+  Map<String, Object?> relay(String id, String text, String state, {String? from, required String to}) => {
+    'type': 'agent.message',
+    'message': {
+      'messageId': id,
+      'from': ?from,
+      'to': to,
+      'text': text,
+      'via': 'agent-relay',
+      'state': state,
+      'observedAt': _at(60),
+    },
+  };
+  return [
+    ..._runningEvents(),
+    {
+      'type': 'question.request',
+      'time': _at(30),
+      'request': {
+        'requestId': 'plan1',
+        'questions': [
+          {
+            'question': '按这个计划做？',
+            'detail': '# 登录防重复提交\n\n1. `submit()` 加锁，进行中直接返回\n2. 按钮在提交时禁用\n3. 补两条回归测试\n\n改动只在 `lib/auth`。',
+            'options': [
+              {'label': '开始做'},
+              {'label': '继续规划'},
+            ],
+            'intent': {'kind': 'plan-review', 'approve': '开始做', 'decline': '继续规划'},
+          },
+        ],
+      },
+    },
+    {'type': 'question.settled', 'requestId': 'plan1'},
+    start('a1', 'explorer', '梳理登录流程和调用方'),
+    start('a2', 'tester', '补登录回归测试'),
+    start('a3', 'explorer-2', '查 token 刷新路径', parent: 'explorer', depth: 2),
+    {
+      'type': 'subagent.progress',
+      'agentId': 'tester',
+      'lastTool': 'Bash',
+      'usage': {'toolUses': 6, 'durationMs': 48000},
+      'time': _at(50),
+    },
+    {
+      'type': 'subagent.end',
+      'agentId': 'explorer-2',
+      'status': 'completed',
+      'summary': '刷新只在拦截器里触发',
+      'usage': {'toolUses': 4, 'durationMs': 21000},
+      'time': _at(55),
+    },
+    relay('m1', '登录入口有两处：页面和快捷登录，测试都要盖到。', 'delivered', from: 'explorer', to: 'tester'),
+    relay('m2', '先别动 token 刷新，只改提交。', 'queued', to: 'tester'),
+  ];
+}
+
+AgentChatView _team() => _sessionView(_teamEvents(), mode: 'bypassPermissions');
+
 /// Serves a fixed [AgentChatView]; nothing reaches a Host.
 class _FakeAgentChat extends AgentChatController {
   _FakeAgentChat(this.view);
@@ -1185,6 +1257,18 @@ void main() {
         home: _agentChat,
         act: (tester) async => openAgentDetail(_chatContext(tester), pane: AgentConversationPanel.progress),
       );
+      for (final pane in [
+        AgentConversationPanel.progress,
+        AgentConversationPanel.subagents,
+        AgentConversationPanel.usage,
+      ]) {
+        shot(
+          '8-detail-team-$pane',
+          overrides: () => _overrides(chat: _team()),
+          home: _agentChat,
+          act: (tester) async => openAgentDetail(_chatContext(tester), pane: pane),
+        );
+      }
 
       // 9. The host sheet (its 「Agent 引擎」 group)
       shot(

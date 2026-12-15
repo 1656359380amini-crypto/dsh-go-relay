@@ -4238,6 +4238,60 @@ abstract class L10n {
   /// **'已压缩：{before} → {after} tokens'**
   String agentCompactedTokens(int before, int after);
 
+  /// No description provided for @agentPlansTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'计划'**
+  String get agentPlansTitle;
+
+  /// No description provided for @agentPlanOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'待确认'**
+  String get agentPlanOpen;
+
+  /// No description provided for @agentRelaysTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'往来消息'**
+  String get agentRelaysTitle;
+
+  /// No description provided for @agentRelayMain.
+  ///
+  /// In zh, this message translates to:
+  /// **'主 Agent'**
+  String get agentRelayMain;
+
+  /// No description provided for @agentRelaySent.
+  ///
+  /// In zh, this message translates to:
+  /// **'已发出'**
+  String get agentRelaySent;
+
+  /// No description provided for @agentRelayDelivered.
+  ///
+  /// In zh, this message translates to:
+  /// **'已送达'**
+  String get agentRelayDelivered;
+
+  /// No description provided for @agentRelayHeld.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂存中'**
+  String get agentRelayHeld;
+
+  /// No description provided for @agentRelayRefused.
+  ///
+  /// In zh, this message translates to:
+  /// **'被拒收'**
+  String get agentRelayRefused;
+
+  /// No description provided for @agentRelayExpired.
+  ///
+  /// In zh, this message translates to:
+  /// **'已过期'**
+  String get agentRelayExpired;
+
   /// No description provided for @agentPlanReviewTitle.
   ///
   /// In zh, this message translates to:

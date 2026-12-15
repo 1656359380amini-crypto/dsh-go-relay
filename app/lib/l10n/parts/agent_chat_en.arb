@@ -12,6 +12,15 @@
       }
     }
   },
+  "agentPlansTitle": "Plans",
+  "agentPlanOpen": "Awaiting approval",
+  "agentRelaysTitle": "Messages between agents",
+  "agentRelayMain": "Main agent",
+  "agentRelaySent": "Sent",
+  "agentRelayDelivered": "Delivered",
+  "agentRelayHeld": "Held",
+  "agentRelayRefused": "Refused",
+  "agentRelayExpired": "Expired",
   "agentPlanReviewTitle": "Plan ready for review",
   "agentPlanReviewExpand": "Show the whole plan",
   "agentPlanReviewCollapse": "Collapse",

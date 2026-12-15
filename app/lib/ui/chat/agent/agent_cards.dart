@@ -86,7 +86,7 @@ class _PlanReviewCardState extends State<PlanReviewCard> {
                 Text(_question.question, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
               if (plan.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                _PlanWell(text: plan, expanded: _expanded),
+                AgentPlanWell(text: plan, expanded: _expanded),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -194,8 +194,8 @@ class _PlanReviewCardState extends State<PlanReviewCard> {
 }
 
 /// The plan in a quiet well: a few screens' worth folded, the rest on demand.
-class _PlanWell extends StatelessWidget {
-  const _PlanWell({required this.text, required this.expanded});
+class AgentPlanWell extends StatelessWidget {
+  const AgentPlanWell({super.key, required this.text, required this.expanded});
 
   final String text;
   final bool expanded;

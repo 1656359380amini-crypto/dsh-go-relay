@@ -79,18 +79,42 @@ String agentContextCategory(L10n l10n, String name) {
   return deferred ? l10n.agentContextDeferred(label) : label;
 }
 
-Future<void> showAgentUsageSheet(BuildContext context) =>
-    showAppSheet<void>(context, isScrollControlled: true, builder: (_) => const _UsageSheet());
+Future<void> showAgentUsageSheet(BuildContext context) => showAppSheet<void>(
+  context,
+  isScrollControlled: true,
+  builder: (sheet) => SafeArea(
+    top: false,
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetTitleBar(sheet.l10n.activityUsage),
+          AgentUsageBody(inset: SheetTitleBar.inset, onCompacting: () => Navigator.of(sheet).pop()),
+        ],
+      ),
+    ),
+  ),
+);
 
-class _UsageSheet extends ConsumerStatefulWidget {
-  const _UsageSheet();
+/// 上下文, 用量限制 and what the session has cost: the usage sheet's body, and
+/// 用量 in the conversation's detail.
+class AgentUsageBody extends ConsumerStatefulWidget {
+  const AgentUsageBody({super.key, required this.inset, this.onCompacting});
+
+  /// The cards' side inset.
+  final double inset;
+
+  /// Compaction was confirmed and is starting.
+  final VoidCallback? onCompacting;
 
   @override
-  ConsumerState<_UsageSheet> createState() => _UsageSheetState();
+  ConsumerState<AgentUsageBody> createState() => _AgentUsageBodyState();
 }
 
-class _UsageSheetState extends ConsumerState<_UsageSheet> {
-  static const _margin = EdgeInsets.symmetric(horizontal: SheetTitleBar.inset);
+class _AgentUsageBodyState extends ConsumerState<AgentUsageBody> {
+  EdgeInsets get _margin => EdgeInsets.symmetric(horizontal: widget.inset);
 
   late final AgentChatController _controller = ref.read(agentChatProvider.notifier);
 
@@ -112,7 +136,7 @@ class _UsageSheetState extends ConsumerState<_UsageSheet> {
     );
     if (ok != true || !mounted) return;
     Feel.tick();
-    Navigator.of(context).pop();
+    widget.onCompacting?.call();
     unawaited(_controller.compact());
   }
 
@@ -122,56 +146,49 @@ class _UsageSheetState extends ConsumerState<_UsageSheet> {
     final view = ref.watch(agentChatProvider);
     final transcript = view.transcript;
     final compacting = transcript.compacting != null;
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SheetSectionLabel(l10n.activityUsageContext, inset: widget.inset),
+        SheetGroup(
+          margin: _margin,
           children: [
-            SheetTitleBar(l10n.activityUsage),
-            SheetSectionLabel(l10n.activityUsageContext),
-            SheetGroup(
-              margin: _margin,
-              children: [
-                FutureBuilder<AgentContextUsage?>(
-                  future: _usage,
-                  builder: (context, snapshot) => _ContextCard(
-                    used: transcript.contextUsed ?? snapshot.data?.used,
-                    max: transcript.contextMax ?? snapshot.data?.max,
-                    categories: snapshot.data?.categories ?? const [],
-                  ),
-                ),
-                if (view.capabilities.compact)
-                  SettingsTile(
-                    icon: AppIcons.compact,
-                    tinted: false,
-                    title: l10n.agentControlCompact,
-                    subtitle: compacting ? l10n.agentControlCompacting : l10n.agentControlCompactHint,
-                    chevron: false,
-                    onTap: compacting ? null : () => unawaited(_compact()),
-                  ),
-              ],
+            FutureBuilder<AgentContextUsage?>(
+              future: _usage,
+              builder: (context, snapshot) => _ContextCard(
+                used: transcript.contextUsed ?? snapshot.data?.used,
+                max: transcript.contextMax ?? snapshot.data?.max,
+                categories: snapshot.data?.categories ?? const [],
+              ),
             ),
-            if (transcript.rateLimits.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              SheetSectionLabel(l10n.agentControlLimits),
-              SheetGroup(
-                margin: _margin,
-                children: [for (final window in transcript.rateLimits) _LimitRow(window: window)],
+            if (view.capabilities.compact)
+              SettingsTile(
+                icon: AppIcons.compact,
+                tinted: false,
+                title: l10n.agentControlCompact,
+                subtitle: compacting ? l10n.agentControlCompacting : l10n.agentControlCompactHint,
+                chevron: false,
+                onTap: compacting ? null : () => unawaited(_compact()),
               ),
-            ],
-            if (transcript.cost case final cost?) ...[
-              const SizedBox(height: 16),
-              SheetGroup(
-                margin: _margin,
-                children: [InfoRow(label: l10n.agentControlCost, value: agentMoney(cost))],
-              ),
-            ],
           ],
         ),
-      ),
+        if (transcript.rateLimits.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          SheetSectionLabel(l10n.agentControlLimits, inset: widget.inset),
+          SheetGroup(
+            margin: _margin,
+            children: [for (final window in transcript.rateLimits) _LimitRow(window: window)],
+          ),
+        ],
+        if (transcript.cost case final cost?) ...[
+          const SizedBox(height: 16),
+          SheetGroup(
+            margin: _margin,
+            children: [InfoRow(label: l10n.agentControlCost, value: agentMoney(cost))],
+          ),
+        ],
+      ],
     );
   }
 }

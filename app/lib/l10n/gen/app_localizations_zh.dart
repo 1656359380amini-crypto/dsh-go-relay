@@ -2277,6 +2277,33 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get agentPlansTitle => '计划';
+
+  @override
+  String get agentPlanOpen => '待确认';
+
+  @override
+  String get agentRelaysTitle => '往来消息';
+
+  @override
+  String get agentRelayMain => '主 Agent';
+
+  @override
+  String get agentRelaySent => '已发出';
+
+  @override
+  String get agentRelayDelivered => '已送达';
+
+  @override
+  String get agentRelayHeld => '暂存中';
+
+  @override
+  String get agentRelayRefused => '被拒收';
+
+  @override
+  String get agentRelayExpired => '已过期';
+
+  @override
   String get agentPlanReviewTitle => '计划待确认';
 
   @override

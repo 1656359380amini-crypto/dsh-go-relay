@@ -12,6 +12,15 @@
       }
     }
   },
+  "agentPlansTitle": "计划",
+  "agentPlanOpen": "待确认",
+  "agentRelaysTitle": "往来消息",
+  "agentRelayMain": "主 Agent",
+  "agentRelaySent": "已发出",
+  "agentRelayDelivered": "已送达",
+  "agentRelayHeld": "暂存中",
+  "agentRelayRefused": "被拒收",
+  "agentRelayExpired": "已过期",
   "agentPlanReviewTitle": "计划待确认",
   "agentPlanReviewExpand": "展开全部计划",
   "agentPlanReviewCollapse": "收起",
