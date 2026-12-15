@@ -17,7 +17,7 @@
 }
 ```
 
-`bridge` 由桥的 package.json 提供，示例值不是兼容门槛。能力列表为当前实现的固定声明；新增名字可以被旧客户端忽略，已有名字不改变含义。缺少协议响应与 `capabilities: []` 不同：前者是旧桥或无法协商，后者明确没有宣告能力。
+`bridge` 由桥的 package.json 提供，示例值不是兼容门槛。既有协议族是当前实现的固定声明；`host-terminal` 仅在桥的执行依赖与有效终端配置就绪时追加。新增名字可以被旧客户端忽略，已有名字不改变含义。缺少协议响应与 `capabilities: []` 不同：前者是旧桥或无法协商，后者明确没有宣告能力。
 
 | 能力 | 已实现的路由家族 |
 |---|---|
@@ -36,8 +36,75 @@
 | `speech` | `/speech`、`/speech/tts`、`/speech/asr` |
 | `exec-hosts` | GET/HEAD `/exec-hosts`；WS `/exec-hosts/channel` 还要求本机 App 通道已启用 |
 | `agent-backends` | GET/HEAD `/agent-backends`、`/agent-backends/sessions`、`/agent-backends/image`；WS `/agent-backends/channel`；正式 Remote `agentBackends/call`、`agentBackends/watch`、`agentBackends/image` |
+| `host-terminal` | 桥的 `hostTerminal/*` Gateway 端点；仅当前 Host 池可用时声明 |
 
 能力只说明协议代码存在。删除前必须重新读取 `/sessions/deletion` 并取得 `supported: true`；回忆、signals、媒体与文件继续检查其既有运行状态、用户同意、归属和当前代次。固定列表既不授权删除，也不表示已经启用任何插件。GET 与 HEAD 都走已有 Connection 认证和 Host/Origin 守卫，响应 `Cache-Control: no-store`；其他方法是 405 `method-not-allowed`。
+
+## 主机终端
+
+桥的 `hostTerminal/*` 创建由 Host 持有的临时终端，不创建 DSH 会话或激活 Agent。客户端选择 `{host:true}` 时使用这个命名空间；已有 `{session:...}` 目标继续使用引擎的 `terminal/*`。目标选择不作为额外 wire 字段发送。所有端点使用当前 Gateway invocation 的 live owner 身份，创建、输入和调整尺寸都不自动重发。
+
+HTTP 客户端读取既有 `/dsh-go/v1/capabilities` 字符串数组中的 `host-terminal`。Relay 使用 unary `hostTerminal/capabilities`，因为它的端点 allowlist 只表示本地可路由，不能代替桥的动态能力。未就绪返回 `{"hostTerminal":false}`；旧 Host 未放行端点的 `METHOD_NOT_ALLOWED` / `gateway/invocation-unavailable` 表示不支持，网络与授权失败保持各自错误。独立 agent-host 不加载这个服务，公开声明 `pty:false` 的 OHOS provider 也不报能力。能力成立仍不保证具体目录、shell 或 native PTY 装载成功，创建时的 I/O 错误照常返回。
+
+下表是 Gateway 的 JSON args，沿用对应 `terminal/*` 的参数形状并移除会话参数；只有 create 包在 `request` 内。环境响应中的数值仅为示例，客户端使用实际返回值。
+
+| 端点 | 请求 JSON | 业务响应 |
+|---|---|---|
+| `hostTerminal/capabilities` | `{}` | `{"hostTerminal":true}` |
+| `hostTerminal/environment` | `{}` | `{"cwd":"/home/user","maxInputBytes":65536,"maxBufferedBytes":2097152,"maxCols":500,"maxRows":200,"scrollback":1000}` |
+| `hostTerminal/list` | `{}` | 空池为 `[]`；已有终端时为下方 info 对象的数组 |
+| `hostTerminal/create` | `{"request":{"id":"host-1","cols":80,"rows":24,"cwd":"/home/user/My Project","initialInput":"git status"}}` | 下方 info 对象；`cwd`、`initialInput`、`shellPath` 可省略 |
+| `hostTerminal/retain`（流） | `{"id":"host-1"}` | 首项 `{"type":"retained"}`，随后保持流直到取消或终端关闭 |
+| `hostTerminal/follow`（流） | `{"id":"host-1","attachmentId":"window-1"}` | 首项完整 snapshot，随后按序 output/state |
+| `hostTerminal/write` | `{"id":"host-1","attachmentId":"window-1","data":"git status\r"}` | 等实际输入 ack 后成功，无业务返回值 |
+| `hostTerminal/resize` | `{"id":"host-1","attachmentId":"window-1","cols":100,"rows":30}` | 等实际尺寸调整 ack 后成功，无业务返回值 |
+| `hostTerminal/rename` | `{"id":"host-1","title":"检查工作区"}` | 无业务返回值 |
+| `hostTerminal/close` | `{"id":"host-1"}` | 实际清理成功后结束，无业务返回值 |
+
+创建成功的 info 示例：
+
+```json
+{
+  "id": "host-1",
+  "title": "bash",
+  "shell": {"path": "/bin/bash", "args": [], "name": "bash"},
+  "cwd": "/home/user/My Project",
+  "cols": 80,
+  "rows": 24,
+  "state": "running",
+  "exitCode": null,
+  "origin": "user",
+  "control": "user"
+}
+```
+
+create 在终端分配完成后返回。`cwd` 由主机公开 fs 接口解析、确认是现存目录，再将 `processPath` 原样交给 PTY；省略时采用 workingDirectory 的默认目录。不存在或不是目录为 `bad-request`，不分配 PTY。接口不提供自定义环境变量覆盖，额外的 env 字段不传给 spawn。
+
+`initialInput` 只接受单行；含 `\r` 或 `\n` 返回 `bad-request`，不裁剪。首批非空输出应用到屏幕后，才原样尝试写入一次，不补换行；终端一直无输出时一直不投送，也不加超时补投。创建回执不表示预填已经写完。预填一旦开始尝试，失败、重连、attach 和同 id 的 create 都不会重投。已开始的预填与之后的人工输入按序写入，首输出尚未发生时仍可人工输入。失败前尚未分配终端的同 id 请求可在目录或容量恢复后再试；已关闭的 id 在该 Host 生命周期内不能复用。
+
+每次 follow 从独立的完整屏幕开始，例如：
+
+```json
+{
+  "type": "snapshot",
+  "sequence": 0,
+  "screen": "",
+  "writable": true,
+  "info": {
+    "id": "host-1", "title": "bash",
+    "shell": {"path": "/bin/bash", "args": [], "name": "bash"},
+    "cwd": "/home/user/My Project", "cols": 80, "rows": 24,
+    "state": "running", "exitCode": null,
+    "origin": "user", "control": "user", "controllerId": "window-1"
+  }
+}
+```
+
+后续输出示例为 `{"type":"output","sequence":1,"data":"$ "}`。最新 follow 获得输入控制，旧观察者继续收输出；失去控制或进程结束时，write/resize 返回 `terminal/control-unavailable`，details.reason 为 `read-only` 或 `not-running`。服务为每个 attachment 按接纳顺序编号，将 write/resize 交给同一个终端输入迭代器，并等待真实 ack；ack 在桥内结算，不再作为 follow 帧转发。客户端接入 Host 目标时，需要将既有 follow 适配层的端点切换为 `hostTerminal/*`，继续以调用成功产生本地 ack；本节不表示旧版 App 已实现该目标选择。
+
+连接断开仅结束对应观察流和未结算的输入等待，主机终端继续存在。write/resize 没有跨调用幂等键；回执丢失不能证明输入未执行。客户端必须结束旧 attachment，重新 follow 恢复屏幕，不能自动重放输入。新的 attachmentId 也不会重新创建 shell 或投送 initialInput。
+
+Host 池只统计自己的 retained 终端和在途分配，使用当前 terminalController 有效配置的 `maxTerminals` 数值；DSH 会话仍使用各自既有配额。满额返回 `{"code":"terminal/limit-reached","message":"Host terminal limit reached","details":{"limit":8}}`（limit 为实际配置）。关闭失败保留占用，成功清理后归还。空闲回收复用同一套 TerminalRetention 规则和配置：有 follow/retain 时不回收；无 hold 时须持续得到肯定的 idle 观察，busy/unknown 或输入使之前的空闲依据失效；`unattendedTimeoutMs:0` 关闭自动回收。服务依赖或配置失效时撤下能力；旧池清理未成功时，不发布新的空池。
 
 ## 外部 Agent 的 Remote 通道
 
