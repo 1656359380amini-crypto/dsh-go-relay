@@ -110,6 +110,12 @@ void main() {
     expect(socket.sent.single, {'id': socket.sent.single['id'], 'op': 'auth', 'key': 'k1', 'action': 'login'});
   });
 
+  test('a session that queues input sent during a turn says so; an older Host reads as one that does not', () {
+    expect(AgentSessionCapabilities.fromJson({'queues': true}).queues, true);
+    expect(AgentSessionCapabilities.fromJson({}).queues, false);
+    expect(AgentSessionCapabilities.fromJson({'queues': true}).copyWith(model: 'm').queues, true);
+  });
+
   test('a session that takes pictures says how many and how large; they go up as base64 with the input', () async {
     final caps = AgentSessionCapabilities.fromJson({
       'images': {

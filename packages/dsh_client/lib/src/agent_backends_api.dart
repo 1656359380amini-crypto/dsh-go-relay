@@ -352,6 +352,7 @@ class AgentSessionCapabilities {
     this.tasks = false,
     this.account = false,
     this.login = false,
+    this.queues = false,
   });
 
   factory AgentSessionCapabilities.fromJson(Object? json) {
@@ -376,6 +377,7 @@ class AgentSessionCapabilities {
       tasks: asBool(map['tasks']) ?? false,
       account: asBool(map['account']) ?? false,
       login: asBool(asMap(map['auth'])?['login']) ?? false,
+      queues: asBool(map['queues']) ?? false,
     );
   }
 
@@ -405,6 +407,10 @@ class AgentSessionCapabilities {
   /// The backend runs its own sign-in (`/login`); its prompts arrive as questions.
   final bool login;
 
+  /// Input sent while a turn runs waits for it (announced as `pending.changed`)
+  /// instead of being refused. False from a Host too old to say.
+  final bool queues;
+
   bool get canSwitchModel => models.isNotEmpty;
 
   /// [effort] null clears it (the backend's default); omitted keeps it.
@@ -430,6 +436,7 @@ class AgentSessionCapabilities {
     tasks: tasks,
     account: account,
     login: login,
+    queues: queues,
   );
 }
 
