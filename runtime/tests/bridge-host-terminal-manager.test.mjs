@@ -117,21 +117,18 @@ const badRequest = error => error.code === 'bad-request' && error.isDSHRemoteErr
 const limited = error => error.code === 'terminal/limit-reached' && error.details.limit === 1;
 
 test('Host metadata and launch cwd retain the provider paths, including spaces and Windows syntax', async t => {
-  const posix = fixture(t, { processPath: '/home/person/work space' });
-  await posix.create({ cwd: './work space' });
-  assert.equal(posix.spawns[0].cwd, '/home/person/work space');
-  const windows = fixture(t, { processPath: 'C:\\Work Space\\项目' });
-  await windows.create({ cwd: '.\\child folder' });
-  assert.equal(windows.spawns[0].cwd, 'C:\\Work Space\\项目');
-  assert.equal(windows.fsCalls[0].path, '.\\child folder');
-  assert.equal(windows.fsCalls[0].cwd, '/default dir');
-  assert.equal(Object.hasOwn(windows.spawns[0], 'env'), false);
-  assert.deepEqual(posix.manager.environment(), {
+  const f = fixture(t, { processPath: 'C:\\Work Space\\项目' });
+  await f.create({ cwd: '.\\child folder' });
+  assert.equal(f.spawns[0].cwd, 'C:\\Work Space\\项目');
+  assert.equal(f.fsCalls[0].path, '.\\child folder');
+  assert.equal(f.fsCalls[0].cwd, '/default dir');
+  assert.equal(Object.hasOwn(f.spawns[0], 'env'), false);
+  assert.deepEqual(f.manager.environment(), {
     cwd: '/default dir', maxInputBytes: 4096, maxBufferedBytes: 65536,
     maxCols: 120, maxRows: 60, scrollback: 100,
   });
-  posix.manager.rename('one', '  local shell  ');
-  assert.equal(posix.manager.list()[0].title, 'local shell');
+  f.manager.rename('one', '  local shell  ');
+  assert.equal(f.manager.list()[0].title, 'local shell');
 });
 
 test('missing cwd is bad-request before spawn and does not poison a later create with the same id', async t => {

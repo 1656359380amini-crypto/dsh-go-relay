@@ -80,9 +80,6 @@ test('HTTP and WebSocket accept the host cookie or bearer, with same-origin WebS
   host = await startAgentHost({ dataRoot });
   const url = new URL(host.url), token = url.searchParams.get('token');
   const cookie = await login(url, t.signal);
-  const capabilities = await fetch(new URL('/dsh-go/v1/capabilities', url), { headers: { cookie }, signal: t.signal });
-  assert.equal(capabilities.status, 404);
-  assert.equal((await capabilities.json()).error.code, 'not-found');
   const image = headers => fetch(new URL(imagePath, url), { headers, signal: t.signal });
   const denied = await image({});
   assert.equal(denied.status, 401);

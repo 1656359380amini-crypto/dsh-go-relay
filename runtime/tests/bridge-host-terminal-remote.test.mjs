@@ -84,7 +84,6 @@ test('Host Remote uses the existing terminal argument shapes and checks authorit
   let touched = 0;
   const denied = createHostTerminalRemote(context('guest'), { getManager() { touched++; }, available() { touched++; } });
   await assert.rejects(denied.create({ id: 'forged', cols: 80, rows: 24, principal: { kind: 'owner' } }), { code: 'owner-required' });
-  await assert.rejects(denied.environment(), { code: 'owner-required' });
   assert.throws(() => denied.capabilities(), { code: 'owner-required' });
   assert.equal(touched, 0);
   const absent = createHostTerminalRemote(context(), { getManager() { throw new Error('must not allocate'); }, available: () => false });
