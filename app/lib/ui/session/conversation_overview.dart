@@ -477,17 +477,19 @@ class PanelContextRow extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             UsageBar(fraction: fraction ?? 0, color: contextTone(context, fraction ?? 0)),
-            const SizedBox(height: 8),
-            Text(
-              fraction == null
-                  ? (hasTokens ? l10n.activityUsageWaiting : l10n.activityUsageAfterMessage)
-                  : fraction > 0.85
-                  ? l10n.activityUsageContextFull
-                  : facts.join(' · '),
-              style: AppType.tabular(
-                small.copyWith(color: fraction != null && fraction > 0.85 ? dsh.warning : dsh.textTertiary),
+            if (fraction == null || fraction > 0.85 || facts.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                fraction == null
+                    ? (hasTokens ? l10n.activityUsageWaiting : l10n.activityUsageAfterMessage)
+                    : fraction > 0.85
+                    ? l10n.activityUsageContextFull
+                    : facts.join(' · '),
+                style: AppType.tabular(
+                  small.copyWith(color: fraction != null && fraction > 0.85 ? dsh.warning : dsh.textTertiary),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

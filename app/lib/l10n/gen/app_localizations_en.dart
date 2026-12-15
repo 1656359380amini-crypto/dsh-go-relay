@@ -34063,7 +34063,7 @@ class L10nEn extends L10n {
   String get viewTipTitleDetails => 'Tap the chat title for changes, files and a terminal';
 
   @override
-  String get viewTipContextRing => 'The ring round Send shows context use — tap + for details';
+  String get viewTipContextRing => 'The ring round + shows context use — tap it for details';
 
   @override
   String get viewTipDrawerMenu => 'Long-press a chat in the sidebar to pin, rename or archive it';

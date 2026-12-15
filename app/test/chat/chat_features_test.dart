@@ -20,7 +20,7 @@ import 'package:dsh_app/ui/chat/turn_summary.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart' show AttachButton;
 import 'package:dsh_app/ui/chat/widgets/change_card.dart';
 import 'package:dsh_app/ui/chat/widgets/command_row.dart';
-import 'package:dsh_app/ui/chat/widgets/context_halo.dart';
+import 'package:dsh_app/ui/chat/widgets/context_ring.dart';
 import 'package:dsh_app/ui/chat/widgets/tool_row.dart';
 import 'package:dsh_app/ui/chat/widgets/turn_process.dart';
 import 'package:dsh_app/ui/chat/widgets/whale_tail.dart';
@@ -393,10 +393,10 @@ void main() {
       expect(harness.controllers['fresh']!.commandLines, ['/compact']);
     });
 
-    testWidgets('the ring round the key shows the context; ＋ opens the usage sheet with the balance', (tester) async {
+    testWidgets('the ring on ＋ shows the context; its panel opens the usage sheet with the balance', (tester) async {
       final harness = _changesHarness();
       await pumpChat(tester, harness);
-      expect(tester.widget<ContextHalo>(find.byType(ContextHalo)).fraction, closeTo(0.06, 0.01));
+      expect(tester.widget<ContextRing>(find.byType(ContextRing)).fraction, closeTo(0.06, 0.01));
       expect(find.text('6%'), findsNothing);
       await _openUsageSheet(tester);
       expect(find.text('用量'), findsOneWidget);

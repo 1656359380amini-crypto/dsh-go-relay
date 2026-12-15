@@ -59217,7 +59217,7 @@ abstract class L10n {
   /// No description provided for @viewTipContextRing.
   ///
   /// In zh, this message translates to:
-  /// **'发送键外面那圈是上下文用量，点加号看详情'**
+  /// **'加号外面那圈是上下文用量，点开看详情'**
   String get viewTipContextRing;
 
   /// No description provided for @viewTipDrawerMenu.

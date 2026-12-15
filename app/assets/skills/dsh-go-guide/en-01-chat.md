@@ -28,7 +28,7 @@ Tap an image to view it full screen: pinch to zoom up to 8x, or double-tap to zo
 
 When the composer is empty, press and hold it or the microphone to speak. Lift your finger to stop recording. The transcript goes into the composer without being sent. If there’s already text, a long press still selects it.
 
-To dictate hands-free, tap the microphone, then tap Stop when you’re done. With a draft, hold Send and choose **Keep talking**; the transcript is inserted at the cursor. Cancel to restore the draft.
+To dictate hands-free, tap the microphone, then tap Stop when you’re done. With a draft, hold Send to keep talking (while the AI works, choose **Keep talking** in the menu); the transcript is inserted at the cursor. Cancel to restore the draft.
 
 When signed in to DeepSeek or using an API key, DeepSeek's recognizer is used by default (audio is sent to DeepSeek; you're told the first time); otherwise the voice model or the phone's service is used. If unavailable, **Change** on the notice opens Voice settings.
 

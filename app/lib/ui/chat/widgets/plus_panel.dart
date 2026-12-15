@@ -42,10 +42,10 @@ import '../../features/feature_format.dart';
 import '../../features/permission_page.dart' show confirmPermission, writePermissionDefault;
 import '../../phone/phone_control_screen.dart' show PhoneConfirmModeText;
 import '../../phone/system_actions_page.dart';
+import '../../session/conversation_overview.dart' show PanelContextRow;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../new_chat_options.dart' show effectiveNewChatPermission;
-import '../usage_sheet.dart' show formatPercent;
 
 /// Where a picked attachment comes from.
 enum AttachSource { gallery, camera, files }
@@ -94,9 +94,13 @@ abstract final class PlusPanelMetrics {
   static const square = 60.0;
 }
 
+/// How much of the conversation's context window is used.
+typedef ContextUse = ({double? fraction, int? used, int? window});
+
 /// The ＋ panel. [files] false (DSH Remote stages no files) leaves 文件 out;
 /// [generate] adds 生成; [call] adds 语音通话; [sessionId] adds 本对话 (a new
-/// chat has no conversation to set yet), and [contextFraction] its 上下文. [dsh] false (an external agent's
+/// chat has no conversation to set yet), and [contextUse] how full its context
+/// is. [dsh] false (an external agent's
 /// chat) leaves out what only DSH's conversations use: the plugins' tools and
 /// how phone control and system actions confirm.
 Future<PlusChoice?> showPlusPanel(
@@ -105,7 +109,7 @@ Future<PlusChoice?> showPlusPanel(
   bool generate = false,
   bool call = false,
   String? sessionId,
-  double? contextFraction,
+  ContextUse contextUse = (fraction: null, used: null, window: null),
   bool dsh = true,
 }) {
   return showAppSheet<PlusChoice>(
@@ -120,7 +124,7 @@ Future<PlusChoice?> showPlusPanel(
             generate: generate,
             call: call,
             sessionId: sessionId,
-            contextFraction: contextFraction,
+            contextUse: contextUse,
             dsh: dsh,
           ),
         ),
@@ -149,7 +153,7 @@ class _PlusRoot extends ConsumerWidget {
     required this.generate,
     required this.call,
     required this.sessionId,
-    required this.contextFraction,
+    required this.contextUse,
     this.dsh = true,
   });
 
@@ -157,7 +161,7 @@ class _PlusRoot extends ConsumerWidget {
   final bool generate;
   final bool call;
   final String? sessionId;
-  final double? contextFraction;
+  final ContextUse contextUse;
   final bool dsh;
 
   @override
@@ -189,9 +193,9 @@ class _PlusRoot extends ConsumerWidget {
           ),
         ),
         if (dsh) const _PluginTools(),
-        if (sessionId != null || contextFraction != null) ...[
+        if (sessionId != null || contextUse.fraction != null) ...[
           const SizedBox(height: 16),
-          _ThisChatCard(sessionId: sessionId, contextFraction: contextFraction),
+          _ThisChatCard(sessionId: sessionId, contextUse: contextUse),
         ],
         if (phoneOn) ...[const SizedBox(height: 24), const _PhoneCard()],
         if (dsh &&
@@ -294,10 +298,10 @@ class PlusTile extends StatelessWidget {
 /// 本对话: how full the context is, and for a DSH session the preset (opens its
 /// page) and plan mode.
 class _ThisChatCard extends ConsumerWidget {
-  const _ThisChatCard({required this.sessionId, required this.contextFraction});
+  const _ThisChatCard({required this.sessionId, required this.contextUse});
 
   final String? sessionId;
-  final double? contextFraction;
+  final ContextUse contextUse;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -308,11 +312,14 @@ class _ThisChatCard extends ConsumerWidget {
       title: l10n.nearbyThisChat,
       margin: const EdgeInsets.symmetric(horizontal: PlusPanelMetrics.side),
       children: [
-        if (contextFraction case final fraction?)
-          ListPageRow(
+        if (contextUse.fraction case final fraction?)
+          PanelContextRow(
             key: const ValueKey('plus-context'),
-            title: l10n.activityUsageContext,
-            value: formatPercent(fraction),
+            fraction: fraction,
+            used: contextUse.used,
+            window: contextUse.window,
+            hasTokens: true,
+            facts: const [],
             onTap: () => Navigator.pop(context, const ContextChoice()),
           ),
         if (sessionId != null) ...[

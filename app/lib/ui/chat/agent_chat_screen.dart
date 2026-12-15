@@ -98,8 +98,7 @@ class AgentChatScreen extends ConsumerStatefulWidget {
 }
 
 /// The draft a send-mode choice belongs to (see DSH's).
-/// The draft the send menu was opened on, and whether a turn ran then.
-typedef _SendIntent = ({String key, String text, List<DraftAttachment> drafts, bool running});
+typedef _SendIntent = ({String key, String text, List<DraftAttachment> drafts});
 
 class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsBindingObserver {
   final _toTop = defaultTargetPlatform == TargetPlatform.iOS ? StatusBarTop() : null;
@@ -375,8 +374,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     _saveDraft();
   }
 
-  _SendIntent _intent() =>
-      (key: _draftKey, text: _input.text, drafts: _drafts, running: ref.read(agentChatProvider).running);
+  _SendIntent _intent() => (key: _draftKey, text: _input.text, drafts: _drafts);
 
   bool _matches(_SendIntent intent) =>
       mounted && intent.key == _draftKey && intent.text == _input.text && identical(intent.drafts, _drafts);
@@ -403,47 +401,31 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   };
 
   static Set<SendMode> _sendModes(AgentChatView view) => {
-    if (view.running) ...{
-      if (view.steersWhileRunning) SendMode.steer,
-      SendMode.interrupt,
-      if (view.queuesWhileRunning) SendMode.queue,
-    },
+    if (view.steersWhileRunning) SendMode.steer,
+    SendMode.interrupt,
+    if (view.queuesWhileRunning) SendMode.queue,
   };
 
-  SendMenuExtras _sendExtras(AgentChatView view) => (
-    onDictate: _voice.available && !_voice.active ? _dictate : null,
-    contextFraction: view.contextFraction ?? 0,
-    onContext: view.contextFraction == null ? null : _openContext,
-  );
+  /// 「接着说」: what is said goes into the draft at the caret; null without dictation.
+  VoidCallback? get _dictateMore => !_voice.available || _voice.active
+      ? null
+      : () {
+          _dismissSendToolbar();
+          Feel.tick();
+          _focus.unfocus();
+          unawaited(_voice.start());
+        };
 
-  /// 「接着说」: what is said goes in at the caret.
-  void _dictate() {
-    _dismissSendToolbar();
-    Feel.tick();
-    _focus.unfocus();
-    unawaited(_voice.start());
-  }
-
-  void _openContext() {
-    _dismissSendToolbar();
-    unawaited(showAgentUsageSheet(context));
-  }
-
-  /// Long-press on send: how this message should land while a turn runs, 接着说 and the context.
+  /// Long-press on send: how this message should land while a turn runs, else 接着说.
   Future<void> _sendOptions() async {
     final view = ref.read(agentChatProvider);
-    final extras = _sendExtras(view);
-    if (!view.running) {
-      // A menu of one is that one; of none, the send itself.
-      if (extras.onDictate == null) return extras.onContext == null ? _send() : _openContext();
-      if (extras.onContext == null) return _dictate();
-    }
+    if (!view.running) return (_dictateMore ?? _send)();
     final intent = _intent();
     if (AppMotion.dynamicToolbar(context)) {
       setState(() => _sendToolbar = intent);
       return;
     }
-    final mode = await showSendModeSheet(context, modes: _sendModes(view), extras: extras);
+    final mode = await showSendModeSheet(context, modes: _sendModes(view), onDictate: _dictateMore);
     if (mode != null && _matches(intent)) await _send(mode);
   }
 
@@ -488,12 +470,17 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
 
   Future<void> _attach() async {
     final key = _draftKey;
+    final view = ref.read(agentChatProvider);
     final choice = await showPlusPanel(
       context,
-      contextFraction: ref.read(agentChatProvider).contextFraction,
+      contextUse: (
+        fraction: view.contextFraction,
+        used: view.transcript.contextUsed,
+        window: view.transcript.contextMax,
+      ),
       dsh: false,
     );
-    if (choice is ContextChoice && mounted && key == _draftKey) return _openContext();
+    if (choice is ContextChoice && mounted && key == _draftKey) return showAgentUsageSheet(context);
     if (choice is! AttachChoice || !mounted || key != _draftKey) return;
     final room = maxAttachments - _drafts.length;
     if (room <= 0) {
@@ -814,7 +801,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final quote = ref.watch(composerQuoteProvider.select((quotes) => quotes[_draftKey]));
     // Mirrors _send: pictures and a quote stay a message while a question waits.
     final answerInComposer = _composerQuestion(view) != null && _drafts.isEmpty && quote == null;
-    final toolbarOpen = connected && _sendToolbar?.running == view.running && AppMotion.dynamicToolbar(context);
+    final toolbarOpen = _sendToolbar != null && connected && view.running && AppMotion.dynamicToolbar(context);
     // A new chat's mode is the one it will start on, as DSH's permission pill.
     final modes = ref.watch(agentChatControlsProvider).view;
     final modeBesideStrip = activity != null && !typing && agentShowsMode(modes);
@@ -1005,11 +992,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                 decoratePanel: false,
                 deferEscapeToFocus: _focus,
                 onDismiss: _dismissSendToolbar,
-                panel: SendModeToolbar(
-                  onPick: _pickSendToolbarMode,
-                  modes: _sendModes(view),
-                  extras: _sendExtras(view),
-                ),
+                panel: SendModeToolbar(onPick: _pickSendToolbarMode, modes: _sendModes(view), onDictate: _dictateMore),
                 bar: Composer(
                   key: ValueKey(_draftKey),
                   fullscreen: _fullscreenDraft,
@@ -1062,6 +1045,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     child: AttachButton(
                       onPressed: connected ? _attach : null,
                       onExpand: view.opening ? null : () => _setDraftEditor(true),
+                      contextFraction: fraction,
                     ),
                   ),
                   keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
@@ -1079,8 +1063,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     },
                     attachments: _drafts.isEmpty ? null : ComposerTray(items: _drafts, onRemove: _removeDraft),
                   ),
-                  contextFraction: fraction,
-                  onContext: _openContext,
                 ),
               ),
             ),

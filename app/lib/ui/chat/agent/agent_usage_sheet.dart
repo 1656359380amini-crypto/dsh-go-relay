@@ -1,4 +1,4 @@
-// An external agent's 用量, from the ＋ panel or holding the send key, a limit bar or /context:
+// An external agent's 用量, from the ＋ panel, a limit bar or /context:
 // DSH's usage sheet with what the agent reports.
 //
 // ```

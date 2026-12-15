@@ -32399,7 +32399,7 @@ class L10nZh extends L10n {
   String get viewTipTitleDetails => '点顶部的对话标题，能看改动、文件和终端';
 
   @override
-  String get viewTipContextRing => '发送键外面那圈是上下文用量，点加号看详情';
+  String get viewTipContextRing => '加号外面那圈是上下文用量，点开看详情';
 
   @override
   String get viewTipDrawerMenu => '长按侧栏里的对话，可以置顶、改名或归档';

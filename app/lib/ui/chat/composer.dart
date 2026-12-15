@@ -25,10 +25,8 @@ import '../settings/voice_settings_page.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'fullscreen_draft.dart';
-import 'usage_sheet.dart' show formatPercent;
 import 'voice/voice_controller.dart';
 import 'voice/voice_widgets.dart';
-import 'widgets/context_halo.dart';
 import 'widgets/quote_chip.dart' show ClosingTrayChild;
 
 /// The editor's line height, as a multiple of its font size.
@@ -41,8 +39,7 @@ const _lineHeight = 1.45;
 /// 多行时键贴底,底边和侧边仍是 8。
 ///
 /// 语音([voice]):空输入框或麦克风按住说、松手停;麦克风、发送、停止共用右边
-/// 这一颗键。上下文占用([contextFraction])是键外面的一圈环:长按停止键看详情,
-/// 有草稿时长按是 [onSendOptions](接着说、上下文,生成中再加发送方式)。
+/// 这一颗键,有草稿时长按它([onSendOptions])接着说。
 /// 听写时 ＋ 换成 ✕(取消)、发送键换成主色的停止键,中间文字处显示
 /// 识别结果,停止键左边是音量条。
 class Composer extends StatefulWidget {
@@ -63,8 +60,6 @@ class Composer extends StatefulWidget {
     this.stopping = false,
     this.sessionReady = true,
     this.accessory,
-    this.contextFraction,
-    this.onContext,
     this.leading,
     this.tray,
     this.hasAttachments = false,
@@ -114,12 +109,6 @@ class Composer extends StatefulWidget {
   /// 发送键左边的小件,40dp 高,底对齐。
   final Widget? accessory;
 
-  /// How full the context is: a ring round the key; null for none.
-  final double? contextFraction;
-
-  /// Holding the stop key: what fills the context.
-  final VoidCallback? onContext;
-
   /// 输入框左边的 40dp 件(＋ 附件)。
   final Widget? leading;
 
@@ -129,7 +118,7 @@ class Composer extends StatefulWidget {
   /// 有附件时,没有文字也能发送。
   final bool hasAttachments;
 
-  /// 长按发送键:生成中可选插话 / 停下先处理 / 排队,另有接着说和上下文。
+  /// 长按发送键:生成中可选插话 / 停下先处理 / 排队。
   final VoidCallback? onSendOptions;
 
   /// 语音输入;null 或不可用时没有麦克风。
@@ -681,14 +670,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                 _KeyMode.stopVoice => phase == VoicePhase.listening,
                 _ => enabled,
               },
-              contextFraction: dictating ? null : widget.contextFraction,
-              onLongPress: dictating || keyBusy
-                  ? null
-                  : mode == _KeyMode.send && !empty
-                  ? (enabled ? widget.onSendOptions : null)
-                  : showStop && widget.contextFraction != null
-                  ? widget.onContext
-                  : null,
+              onLongPress: mode != _KeyMode.send || !enabled ? null : widget.onSendOptions,
               onTap: () {
                 switch (mode) {
                   case _KeyMode.stopRun:
@@ -809,8 +791,6 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                     duration: AppMotion.of(context, AppMotion.quick),
                     curve: AppMotion.std,
                     alignment: Alignment.bottomCenter,
-                    // The key's ring reaches past the row; the glass clips the rest.
-                    clipBehavior: Clip.none,
                     child: row,
                   ),
               ],
@@ -1110,11 +1090,7 @@ class _SendButton extends StatefulWidget {
     this.onLongPress,
     this.quiet = false,
     this.sendLabel,
-    this.contextFraction,
   });
-
-  /// The ring round the key.
-  final double? contextFraction;
 
   final _KeyMode mode;
 
@@ -1188,10 +1164,6 @@ class _SendButtonState extends State<_SendButton> {
       button: true,
       enabled: enabled,
       label: widget.busy && mode == _KeyMode.stopRun ? l10n.commonStopping : label,
-      value: switch (widget.contextFraction) {
-        final fraction? => l10n.chatKeyContextSemantics(formatPercent(fraction)),
-        null => null,
-      },
       child: GestureDetector(
         onTap: enabled ? widget.onTap : null,
         onLongPress: widget.onLongPress == null
@@ -1208,39 +1180,36 @@ class _SendButtonState extends State<_SendButton> {
           scale: _pressed ? 0.9 : 1,
           duration: fluid && !_pressed ? AppMotion.thumbCurve.duration : AppMotion.of(context, AppMotion.press),
           curve: fluid && !_pressed ? AppMotion.thumbCurve : AppMotion.std,
-          child: ContextHalo(
-            fraction: widget.contextFraction,
-            child: AnimatedContainer(
-              duration: AppMotion.of(context, AppMotion.quick),
-              width: _keySize,
-              height: _keySize,
-              decoration: keyShape != null
-                  ? ShapeDecoration(
-                      color: bg,
-                      shape: keyShape.copyWith(side: outline),
-                    )
-                  : outlinedKey
-                  ? BoxDecoration(color: bg, shape: BoxShape.circle, border: Border.fromBorderSide(outline))
-                  : BoxDecoration(color: bg, shape: BoxShape.circle),
-              child: AnimatedSwitcher(
-                duration: fluid ? AppMotion.standard : AppMotion.of(context, AppMotion.quick),
-                switchInCurve: fluid ? Curves.linear : AppMotion.enter,
-                switchOutCurve: Curves.linear,
-                transitionBuilder: (child, anim) =>
-                    fluid ? _FluidKeySwap(animation: anim, child: child) : ScaleTransition(scale: anim, child: child),
-                child: widget.busy
-                    ? fluid
-                          ? Center(
-                              key: const ValueKey('busy'),
-                              child: QuietArc(size: 16, color: fg),
-                            )
-                          : Padding(
-                              key: const ValueKey('busy'),
-                              padding: const EdgeInsets.all(11),
-                              child: CircularProgressIndicator(strokeWidth: 2, color: fg),
-                            )
-                    : Icon(icon, key: ValueKey(mode), size: size, color: fg),
-              ),
+          child: AnimatedContainer(
+            duration: AppMotion.of(context, AppMotion.quick),
+            width: _keySize,
+            height: _keySize,
+            decoration: keyShape != null
+                ? ShapeDecoration(
+                    color: bg,
+                    shape: keyShape.copyWith(side: outline),
+                  )
+                : outlinedKey
+                ? BoxDecoration(color: bg, shape: BoxShape.circle, border: Border.fromBorderSide(outline))
+                : BoxDecoration(color: bg, shape: BoxShape.circle),
+            child: AnimatedSwitcher(
+              duration: fluid ? AppMotion.standard : AppMotion.of(context, AppMotion.quick),
+              switchInCurve: fluid ? Curves.linear : AppMotion.enter,
+              switchOutCurve: Curves.linear,
+              transitionBuilder: (child, anim) =>
+                  fluid ? _FluidKeySwap(animation: anim, child: child) : ScaleTransition(scale: anim, child: child),
+              child: widget.busy
+                  ? fluid
+                        ? Center(
+                            key: const ValueKey('busy'),
+                            child: QuietArc(size: 16, color: fg),
+                          )
+                        : Padding(
+                            key: const ValueKey('busy'),
+                            padding: const EdgeInsets.all(11),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                          )
+                  : Icon(icon, key: ValueKey(mode), size: size, color: fg),
             ),
           ),
         ),

@@ -1,5 +1,5 @@
-// How full the context is, as a ring round the composer's send key: it takes
-// no room of its own, and holding the key opens the details.
+// How full the context is, as a ring along the edge of the composer's ＋ key:
+// what goes in through the key fills it, and the key's panel has the figures.
 
 import 'dart:math' as math;
 
@@ -8,25 +8,21 @@ import 'package:flutter/material.dart';
 import '../../theme/theme.dart';
 import '../usage_sheet.dart' show contextTone;
 
-/// Draws the ring round [child], outside its box, following the theme's key
-/// shape. [fraction] null: no ring.
-class ContextHalo extends StatefulWidget {
-  const ContextHalo({super.key, required this.fraction, required this.child});
+/// Draws the ring over [child], just inside its box, following the theme's
+/// key shape. [fraction] null: no ring.
+class ContextRing extends StatefulWidget {
+  const ContextRing({super.key, required this.fraction, required this.child});
 
   final double? fraction;
   final Widget child;
 
-  /// What the ring covers past the key on each side.
-  static const reach = _gap + _stroke;
-
-  static const _gap = 1.75;
-  static const _stroke = 2.25;
+  static const _stroke = 2.5;
 
   @override
-  State<ContextHalo> createState() => _ContextHaloState();
+  State<ContextRing> createState() => _ContextRingState();
 }
 
-class _ContextHaloState extends State<ContextHalo> {
+class _ContextRingState extends State<ContextRing> {
   /// Still drawn while it fades out.
   late double _last = widget.fraction ?? 0;
 
@@ -53,9 +49,9 @@ class _ContextHaloState extends State<ContextHalo> {
           curve: AppMotion.std,
           child: child,
           builder: (context, fill, child) => CustomPaint(
-            painter: shown == 0
+            foregroundPainter: shown == 0
                 ? null
-                : _HaloPainter(fraction: fraction, shown: shown, track: track, fill: fill ?? tone, shape: shape),
+                : _RingPainter(fraction: fraction, shown: shown, track: track, fill: fill ?? tone, shape: shape),
             child: child,
           ),
         ),
@@ -64,8 +60,8 @@ class _ContextHaloState extends State<ContextHalo> {
   }
 }
 
-class _HaloPainter extends CustomPainter {
-  const _HaloPainter({
+class _RingPainter extends CustomPainter {
+  const _RingPainter({
     required this.fraction,
     required this.shown,
     required this.track,
@@ -85,13 +81,13 @@ class _HaloPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).inflate(ContextHalo._gap + ContextHalo._stroke / 2);
+    final rect = (Offset.zero & size).deflate(ContextRing._stroke / 2);
     // A visible sliver even at <1%: the ring should say "in use", not "empty".
     final part = math.max(fraction, 0.02);
     Color faded(Color color) => color.withValues(alpha: color.a * shown);
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = ContextHalo._stroke
+      ..strokeWidth = ContextRing._stroke
       ..strokeCap = StrokeCap.round
       ..color = faded(track);
     final shape = this.shape;
@@ -119,6 +115,6 @@ class _HaloPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HaloPainter old) =>
+  bool shouldRepaint(_RingPainter old) =>
       old.fraction != fraction || old.shown != shown || old.track != track || old.fill != fill || old.shape != shape;
 }

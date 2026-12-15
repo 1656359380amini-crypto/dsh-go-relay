@@ -12,6 +12,8 @@ import '../../common/pressable.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
+import '../usage_sheet.dart' show formatPercent;
+import 'context_ring.dart';
 import 'image_actions.dart';
 import 'image_gallery.dart';
 import 'plus_panel.dart';
@@ -27,10 +29,13 @@ Future<AttachSource?> showAttachMenu(BuildContext context, {bool files = true}) 
 
 /// Tap for attachments. Only the main chat also offers hold-to-expand.
 class AttachButton extends StatefulWidget {
-  const AttachButton({super.key, required this.onPressed, this.onExpand});
+  const AttachButton({super.key, required this.onPressed, this.onExpand, this.contextFraction});
 
   final VoidCallback? onPressed;
   final VoidCallback? onExpand;
+
+  /// How full the context is: a ring along the key's edge; null for none.
+  final double? contextFraction;
 
   @override
   State<AttachButton> createState() => _AttachButtonState();
@@ -66,16 +71,19 @@ class _AttachButtonState extends State<AttachButton> {
               widget.onPressed!();
             },
       radius: 20,
-      child: Container(
-        width: 36,
-        height: 36,
-        decoration: keyShape == null
-            ? BoxDecoration(color: fill, shape: BoxShape.circle)
-            : ShapeDecoration(color: fill, shape: keyShape),
-        child: Icon(
-          _armed ? AppIcons.scrollToTop : AppIcons.add,
-          size: 22,
-          color: _armed ? scheme.onPrimaryContainer : scheme.onSurface.withValues(alpha: canAttach ? 1 : 0.38),
+      child: ContextRing(
+        fraction: _armed ? null : widget.contextFraction,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: keyShape == null
+              ? BoxDecoration(color: fill, shape: BoxShape.circle)
+              : ShapeDecoration(color: fill, shape: keyShape),
+          child: Icon(
+            _armed ? AppIcons.scrollToTop : AppIcons.add,
+            size: 22,
+            color: _armed ? scheme.onPrimaryContainer : scheme.onSurface.withValues(alpha: canAttach ? 1 : 0.38),
+          ),
         ),
       ),
     );
@@ -83,6 +91,10 @@ class _AttachButtonState extends State<AttachButton> {
       button: true,
       enabled: enabled,
       label: l10n.chatAddAttachment,
+      value: switch (widget.contextFraction) {
+        final fraction? => l10n.chatKeyContextSemantics(formatPercent(fraction)),
+        null => null,
+      },
       onLongPress: expand,
       onLongPressHint: expand == null ? null : l10n.viewAppFullscreen,
       child: Tooltip(
