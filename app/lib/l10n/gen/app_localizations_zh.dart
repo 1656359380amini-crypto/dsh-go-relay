@@ -2082,6 +2082,109 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get modelChannelsTitle => '模型渠道';
+
+  @override
+  String get modelChannelsSubtitle => 'Key 只填一次，能用它的 Agent 共用';
+
+  @override
+  String modelChannelsOf(String name) {
+    return '$name 的模型渠道';
+  }
+
+  @override
+  String get modelChannelsOneHint => '新对话走账号，或下面的一条渠道';
+
+  @override
+  String get modelChannelsManyHint => '可以同时挂多条渠道，模型在对话里选';
+
+  @override
+  String get modelChannelsKeys => 'API 渠道';
+
+  @override
+  String get modelChannelsAdd => '添加渠道';
+
+  @override
+  String get modelChannelsAddHint => '填一个服务商的 Key，或自己的地址和 Key';
+
+  @override
+  String get modelChannelsUnused => '还没有 Agent 在用';
+
+  @override
+  String get modelChannelsAccounts => '各 Agent 走哪条路';
+
+  @override
+  String get modelChannelsAccountsNote => '账号登录是各家自己的，不能共用；点一下去登录或换渠道。';
+
+  @override
+  String get modelChannelsAccount => '账号登录';
+
+  @override
+  String get modelChannelsAll => '管理全部渠道';
+
+  @override
+  String get modelChannelsDshHint => 'DSH 自己的渠道和订阅';
+
+  @override
+  String modelChannelsRunsOn(String name) {
+    return '走 $name 渠道';
+  }
+
+  @override
+  String modelChannelsCount(int count) {
+    return '$count 条渠道';
+  }
+
+  @override
+  String get modelChannelsLoadFailed => '读不到模型渠道';
+
+  @override
+  String get modelChannelsUnsupported => '这台主机还不支持模型渠道，先更新它';
+
+  @override
+  String get modelChannelAddresses => '地址';
+
+  @override
+  String get modelChannelOfficial => '官方地址';
+
+  @override
+  String get modelChannelGeminiUrlHint => '留空用 Google 官方地址';
+
+  @override
+  String modelChannelKeyKeep(String tail) {
+    return '留空保持现在的 Key（$tail）；填新的会同步给正在用它的 Agent';
+  }
+
+  @override
+  String get modelChannelUsers => '给谁用';
+
+  @override
+  String get modelChannelNoUsers => '按现在填的，还没有 Agent 能用这条渠道';
+
+  @override
+  String get modelChannelSwitches => '打开后，它的新对话改走这条渠道';
+
+  @override
+  String get modelChannelDshNote => 'DSH 自己保管 Key：要打开，先在上面再填一次这个 Key';
+
+  @override
+  String get modelChannelDshNeedsKey => '给 DSH 用需要再填一次这个 Key';
+
+  @override
+  String modelChannelGiveFailed(String names) {
+    return '渠道已保存，但没能交给 $names';
+  }
+
+  @override
+  String get modelChannelRemove => '删除渠道';
+
+  @override
+  String get modelChannelRemoveBody => '会从正在用它的 Agent 那里一并拿走，它们回到账号登录。';
+
+  @override
+  String get agentSettingsChannels => '模型渠道';
+
+  @override
   String get agentOpenGone => '这个会话在主机上已经不在了，开个新对话吧';
 
   @override

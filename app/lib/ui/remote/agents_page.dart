@@ -31,6 +31,7 @@ import '../../state/agent_backend_state.dart';
 import '../../state/agent_install_state.dart';
 import '../../state/agent_live_state.dart';
 import '../../state/connection_state.dart';
+import '../../state/model_channels_state.dart';
 import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
 import '../common/list_page_row.dart';
@@ -43,6 +44,7 @@ import '../theme/app_icons.dart';
 import 'agent_custom_page.dart';
 import 'agent_live_card.dart';
 import 'agent_settings_page.dart';
+import 'model_channels_page.dart';
 import 'agent_sign_in_page.dart' show AgentRowSpinner, agentSignInSummary;
 
 class AgentsPage extends ConsumerWidget {
@@ -135,6 +137,21 @@ class AgentsPage extends ConsumerWidget {
           live: ref.watch(agentLiveProvider).value ?? snapshot.value?.live ?? const [],
           labelOf: (id) => backends.where((b) => b.id == id).firstOrNull?.label ?? id,
         ),
+        if (ref.watch(modelChannelsProvider).value case final channels?) ...[
+          ListPageCard(
+            children: [
+              ListPageRow(
+                leading: const AgentMark.icon(AppIcons.apiKey),
+                title: l10n.modelChannelsTitle,
+                subtitle: channels.channels.isEmpty
+                    ? l10n.modelChannelsSubtitle
+                    : channels.channels.map((channel) => channel.name).join('、'),
+                onTap: () => push(ModelChannelsPage.route()),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+        ],
         ListPageCard(
           children: [
             ListPageRow(

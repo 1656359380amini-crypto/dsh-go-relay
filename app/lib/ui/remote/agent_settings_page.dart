@@ -31,6 +31,7 @@ import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_install_state.dart';
 import '../../state/agent_settings_state.dart';
+import '../../state/model_channels_state.dart';
 import '../../state/connection_state.dart';
 import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
@@ -52,6 +53,7 @@ import 'agent_custom_page.dart';
 import 'agent_inventory_pages.dart';
 import 'agent_providers_page.dart' show agentSignsInPerService;
 import 'agent_sign_in_page.dart';
+import 'model_channels_page.dart';
 
 /// The host sheet's dot and word for [backend].
 (StatusTone, String) agentBackendStatus(L10n l10n, AgentBackendInfo backend, {bool installing = false}) => installing
@@ -145,6 +147,7 @@ class AgentSettingsPage extends ConsumerWidget {
     final installing = progress != null;
     final (tone, state) = agentBackendStatus(l10n, backend, installing: installing);
     final keyHint = agentApiKeyHint(l10n, _id);
+    final channels = ref.watch(modelChannelsProvider).value;
     final current = ref.watch(agentBackendChoiceProvider) == _id;
     final canInstall = _installable.contains(_id) || backend.installVersion != null;
     const gap = SizedBox(height: 24);
@@ -216,7 +219,21 @@ class AgentSettingsPage extends ConsumerWidget {
                     chevron: true,
                     onTap: () => push(AgentSignInPage.route(_id)),
                   ),
-                  if (agentTakesKeys(_id))
+                  // The Host's shared channels, where it has them; else the agent's own keys.
+                  if (channels?.targets.any((target) => target.backend == _id) ?? false)
+                    ListPageRow(
+                      icon: AppIcons.apiKey,
+                      title: l10n.agentSettingsChannels,
+                      subtitle: switch ([
+                        for (final channel in channels!.channels)
+                          if (channel.uses.contains(_id)) channel.name,
+                      ]) {
+                        [] => keyHint,
+                        final used => used.join('、'),
+                      },
+                      onTap: () => push(ModelChannelsPage.route(_id)),
+                    )
+                  else if (agentTakesKeys(_id))
                     ListPageRow(
                       icon: AppIcons.apiKey,
                       title: l10n.agentSettingsApi,
@@ -224,8 +241,8 @@ class AgentSettingsPage extends ConsumerWidget {
                           ? keyHint
                           : l10n.agentSettingsKeysSaved(keys.keys.length),
                       onTap: () => push(AgentApiKeysPage.route(_id)),
-                    ),
-                  if (agentSignsInPerService(_id))
+                    )
+                  else if (agentSignsInPerService(_id))
                     ListPageRow(
                       icon: AppIcons.link,
                       title: l10n.agentProvidersCustom,

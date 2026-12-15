@@ -3896,6 +3896,192 @@ abstract class L10n {
   /// **'已保存 {name}'**
   String agentEndpointSaved(String name);
 
+  /// No description provided for @modelChannelsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型渠道'**
+  String get modelChannelsTitle;
+
+  /// No description provided for @modelChannelsSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Key 只填一次，能用它的 Agent 共用'**
+  String get modelChannelsSubtitle;
+
+  /// No description provided for @modelChannelsOf.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 的模型渠道'**
+  String modelChannelsOf(String name);
+
+  /// No description provided for @modelChannelsOneHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'新对话走账号，或下面的一条渠道'**
+  String get modelChannelsOneHint;
+
+  /// No description provided for @modelChannelsManyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可以同时挂多条渠道，模型在对话里选'**
+  String get modelChannelsManyHint;
+
+  /// No description provided for @modelChannelsKeys.
+  ///
+  /// In zh, this message translates to:
+  /// **'API 渠道'**
+  String get modelChannelsKeys;
+
+  /// No description provided for @modelChannelsAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加渠道'**
+  String get modelChannelsAdd;
+
+  /// No description provided for @modelChannelsAddHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'填一个服务商的 Key，或自己的地址和 Key'**
+  String get modelChannelsAddHint;
+
+  /// No description provided for @modelChannelsUnused.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有 Agent 在用'**
+  String get modelChannelsUnused;
+
+  /// No description provided for @modelChannelsAccounts.
+  ///
+  /// In zh, this message translates to:
+  /// **'各 Agent 走哪条路'**
+  String get modelChannelsAccounts;
+
+  /// No description provided for @modelChannelsAccountsNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'账号登录是各家自己的，不能共用；点一下去登录或换渠道。'**
+  String get modelChannelsAccountsNote;
+
+  /// No description provided for @modelChannelsAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'账号登录'**
+  String get modelChannelsAccount;
+
+  /// No description provided for @modelChannelsAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理全部渠道'**
+  String get modelChannelsAll;
+
+  /// No description provided for @modelChannelsDshHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSH 自己的渠道和订阅'**
+  String get modelChannelsDshHint;
+
+  /// No description provided for @modelChannelsRunsOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'走 {name} 渠道'**
+  String modelChannelsRunsOn(String name);
+
+  /// No description provided for @modelChannelsCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 条渠道'**
+  String modelChannelsCount(int count);
+
+  /// No description provided for @modelChannelsLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'读不到模型渠道'**
+  String get modelChannelsLoadFailed;
+
+  /// No description provided for @modelChannelsUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台主机还不支持模型渠道，先更新它'**
+  String get modelChannelsUnsupported;
+
+  /// No description provided for @modelChannelAddresses.
+  ///
+  /// In zh, this message translates to:
+  /// **'地址'**
+  String get modelChannelAddresses;
+
+  /// No description provided for @modelChannelOfficial.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方地址'**
+  String get modelChannelOfficial;
+
+  /// No description provided for @modelChannelGeminiUrlHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空用 Google 官方地址'**
+  String get modelChannelGeminiUrlHint;
+
+  /// No description provided for @modelChannelKeyKeep.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空保持现在的 Key（{tail}）；填新的会同步给正在用它的 Agent'**
+  String modelChannelKeyKeep(String tail);
+
+  /// No description provided for @modelChannelUsers.
+  ///
+  /// In zh, this message translates to:
+  /// **'给谁用'**
+  String get modelChannelUsers;
+
+  /// No description provided for @modelChannelNoUsers.
+  ///
+  /// In zh, this message translates to:
+  /// **'按现在填的，还没有 Agent 能用这条渠道'**
+  String get modelChannelNoUsers;
+
+  /// No description provided for @modelChannelSwitches.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开后，它的新对话改走这条渠道'**
+  String get modelChannelSwitches;
+
+  /// No description provided for @modelChannelDshNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSH 自己保管 Key：要打开，先在上面再填一次这个 Key'**
+  String get modelChannelDshNote;
+
+  /// No description provided for @modelChannelDshNeedsKey.
+  ///
+  /// In zh, this message translates to:
+  /// **'给 DSH 用需要再填一次这个 Key'**
+  String get modelChannelDshNeedsKey;
+
+  /// No description provided for @modelChannelGiveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'渠道已保存，但没能交给 {names}'**
+  String modelChannelGiveFailed(String names);
+
+  /// No description provided for @modelChannelRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除渠道'**
+  String get modelChannelRemove;
+
+  /// No description provided for @modelChannelRemoveBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'会从正在用它的 Agent 那里一并拿走，它们回到账号登录。'**
+  String get modelChannelRemoveBody;
+
+  /// No description provided for @agentSettingsChannels.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型渠道'**
+  String get agentSettingsChannels;
+
   /// No description provided for @agentOpenGone.
   ///
   /// In zh, this message translates to:

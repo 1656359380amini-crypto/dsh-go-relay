@@ -37,6 +37,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/connection_state.dart';
+import '../../state/model_channels_state.dart';
 import '../bots/bot_sheets.dart' show confirmDelete;
 import '../common/expand_reveal.dart';
 import '../common/list_page_row.dart';
@@ -51,6 +52,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agent_api_keys_page.dart';
 import 'agent_sign_in_page.dart' show AgentCodePill, AgentRowSpinner;
+import 'model_channels_page.dart';
 
 /// An agent whose sign-in is a list of services rather than one account.
 bool agentSignsInPerService(String backend) => backend == 'acp:pi';
@@ -179,8 +181,10 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
     }
   }
 
+  /// The Host's shared channels reach pi as custom endpoints; an older Host has pi's own list.
   Future<void> _openEndpoints() async {
-    await Navigator.of(context).push(AgentApiKeysPage.route(_id));
+    final shared = ref.read(modelChannelsProvider).value != null;
+    await Navigator.of(context).push(shared ? ModelChannelsPage.route(_id) : AgentApiKeysPage.route(_id));
     if (mounted) ref.read(agentBackendsRefreshProvider.notifier).refresh();
   }
 

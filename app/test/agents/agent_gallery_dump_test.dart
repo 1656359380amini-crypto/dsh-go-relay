@@ -48,6 +48,8 @@ import 'package:dsh_app/ui/remote/agent_api_key_form_page.dart';
 import 'package:dsh_app/ui/remote/agent_api_keys_page.dart';
 import 'package:dsh_app/ui/remote/agent_settings_page.dart';
 import 'package:dsh_app/ui/remote/agent_sign_in_page.dart';
+import 'package:dsh_app/ui/remote/model_channel_page.dart';
+import 'package:dsh_app/ui/remote/model_channels_page.dart';
 import 'package:dsh_app/ui/remote/agents_page.dart';
 import 'package:dsh_app/ui/remote/host_switcher.dart';
 import 'package:dsh_app/ui/session/agent_conversation_panel.dart';
@@ -237,6 +239,49 @@ Map<String, Object?> _authStatus(String backend) => switch (backend) {
   _ => {'backend': backend, 'method': 'paste-code', 'command': 'agy acp --login', 'login': true, 'auth': 'missing'},
 };
 
+/// The Host's model channels: one shared by two agents and DSH's sibling,
+/// one nobody uses yet, one custom address pi runs on.
+const _channels = <String, Object?>{
+  'channels': [
+    {
+      'id': 'deepseek',
+      'name': 'DeepSeek',
+      'endpoints': {'anthropic': 'https://api.deepseek.com/anthropic', 'openai': 'https://api.deepseek.com'},
+      'models': ['deepseek-flash[1m]'],
+      'keyTail': '9f3c',
+      'piProvider': 'deepseek',
+      'fits': ['claude', 'acp:pi'],
+      'uses': ['claude', 'acp:pi'],
+    },
+    {
+      'id': 'openai',
+      'name': 'OpenAI',
+      'endpoints': {'responses': 'https://api.openai.com/v1', 'openai': 'https://api.openai.com/v1'},
+      'models': <String>[],
+      'keyTail': 'wxyz',
+      'piProvider': 'openai',
+      'fits': ['codex', 'acp:pi'],
+      'uses': <String>[],
+    },
+    {
+      'id': 'siliconflow',
+      'name': 'SiliconFlow',
+      'endpoints': {'openai': 'https://api.siliconflow.cn/v1'},
+      'models': ['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen3-Coder'],
+      'keyTail': 'k7Qd',
+      'dsh': 'custom-siliconflow',
+      'fits': ['acp:pi'],
+      'uses': ['acp:pi'],
+    },
+  ],
+  'targets': [
+    {'backend': 'claude', 'label': 'Claude Agent', 'installed': true, 'mode': 'one', 'account': 'missing'},
+    {'backend': 'codex', 'label': 'Codex', 'installed': true, 'mode': 'one', 'account': 'ok'},
+    {'backend': 'acp:agy', 'label': 'Antigravity', 'installed': false, 'mode': 'one', 'account': 'unknown'},
+    {'backend': 'acp:pi', 'label': 'Pi', 'installed': true, 'mode': 'many', 'account': 'ok'},
+  ],
+};
+
 /// The agent channel's answers, op by op.
 Object? _answer(String op, Map<String, Object?> args) {
   final backend = args['backend'] as String? ?? '';
@@ -266,6 +311,8 @@ Object? _answer(String op, Map<String, Object?> args) {
         'cancel' => {..._authStatus(backend), 'state': 'cancelled'},
         _ => _authStatus(backend),
       };
+    case 'channels':
+      return _channels;
     case 'api-keys':
       return {
         'backend': backend,
@@ -998,6 +1045,27 @@ void main() {
         overrides: _overrides,
         route: () => MaterialPageRoute<void>(
           builder: (_) => AgentApiKeyFormPage(backend: 'claude', saved: _claudeKeys),
+        ),
+      );
+
+      shot('6-channels', overrides: _overrides, route: ModelChannelsPage.route);
+      shot('6-channels-claude', overrides: _overrides, route: () => ModelChannelsPage.route('claude'));
+      shot('6-channels-pi', overrides: _overrides, route: () => ModelChannelsPage.route('acp:pi'));
+      shot(
+        '6-channel-new',
+        overrides: _overrides,
+        route: () => MaterialPageRoute<void>(
+          builder: (_) => ModelChannelPage(targets: ModelChannels.fromJson(_channels).targets),
+        ),
+      );
+      shot(
+        '6-channel-edit',
+        overrides: _overrides,
+        route: () => MaterialPageRoute<void>(
+          builder: (_) {
+            final all = ModelChannels.fromJson(_channels);
+            return ModelChannelPage(existing: all.channels.first, targets: all.targets);
+          },
         ),
       );
 

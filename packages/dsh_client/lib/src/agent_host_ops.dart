@@ -129,6 +129,84 @@ class AgentApiKey {
   final String? api;
 }
 
+/// A model channel the Host keeps: one API key, the addresses it answers on
+/// and its models, entered once and handed to whichever agents can use it.
+/// The Host never sends the key back: [keyTail] is its last four characters.
+class ModelChannel {
+  const ModelChannel({required this.id, required this.name, this.endpoints = const {}, this.models = const [], this.keyTail,
+    this.piProvider, this.dsh, this.fits = const {}, this.uses = const {}});
+
+  factory ModelChannel.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return ModelChannel(
+      id: asString(map['id']) ?? '', name: asString(map['name']) ?? '',
+      endpoints: {for (final entry in asMapOrEmpty(map['endpoints']).entries) entry.key: asString(entry.value) ?? ''},
+      models: asStringList(map['models']), keyTail: asString(map['keyTail']), piProvider: asString(map['piProvider']),
+      dsh: asString(map['dsh']), fits: asStringList(map['fits']).toSet(), uses: asStringList(map['uses']).toSet(),
+    );
+  }
+
+  final String id;
+  final String name;
+
+  /// The address it answers on, per protocol: `anthropic`, `openai`,
+  /// `responses`, `gemini` (empty: Google's own).
+  final Map<String, String> endpoints;
+  final List<String> models;
+  final String? keyTail;
+
+  /// The provider of pi's own this is the key of, when it is one.
+  final String? piProvider;
+
+  /// The DSH engine route it was also given to (the App manages that one).
+  final String? dsh;
+
+  /// The agents that can run on it, and the ones that do.
+  final Set<String> fits;
+  final Set<String> uses;
+}
+
+/// An agent a channel can be handed to. [many]: it holds several at once
+/// (pi); otherwise it runs on one, or on its own [account] sign-in.
+class ModelChannelTarget {
+  const ModelChannelTarget({required this.backend, required this.label, this.installed = false, this.many = false,
+    this.account});
+
+  factory ModelChannelTarget.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return ModelChannelTarget(
+      backend: asString(map['backend']) ?? '', label: asString(map['label']) ?? '',
+      installed: asBool(map['installed']) ?? false, many: map['mode'] == 'many', account: asString(map['account']),
+    );
+  }
+
+  final String backend;
+  final String label;
+  final bool installed;
+  final bool many;
+
+  /// Its own sign-in: `ok`, `missing` or `unknown`.
+  final String? account;
+}
+
+class ModelChannels {
+  const ModelChannels({this.channels = const [], this.targets = const []});
+
+  factory ModelChannels.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return ModelChannels(
+      channels: asListOrEmpty(map['channels']).map(ModelChannel.fromJson).toList(growable: false),
+      targets: asListOrEmpty(map['targets']).map(ModelChannelTarget.fromJson).toList(growable: false),
+    );
+  }
+
+  final List<ModelChannel> channels;
+  final List<ModelChannelTarget> targets;
+
+  /// The channel [backend] runs on, for an agent that runs on one.
+  ModelChannel? usedBy(String backend) => channels.where((channel) => channel.uses.contains(backend)).firstOrNull;
+}
+
 /// A backend's saved API keys; [active] null: new sessions use the account sign-in.
 class AgentApiKeys {
   const AgentApiKeys({required this.backend, this.active, this.keys = const []});
