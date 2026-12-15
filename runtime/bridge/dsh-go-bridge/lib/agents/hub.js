@@ -82,6 +82,7 @@ export class AgentHub {
   #live = new Map();
   #opening = Promise.resolve();
   #closing = new Set();
+  #uncleaned = new Set(); // StagedImages of retired sessions whose removal failed
   #installing = new Map();
   #stopInstall = new AbortController();
   #login = new AgentLogin({ onComplete: id => {
@@ -726,6 +727,7 @@ export class AgentHub {
     this.#stopInstall.abort();
     await Promise.all([this.#opening, this.#settings.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
+    await Promise.all([...this.#uncleaned].map(staged => staged.dispose()));
     const loaded = await this.#module?.catch(() => undefined);
     await loaded?.module.closeAllCodexHubs?.();
   }
@@ -762,7 +764,10 @@ export class AgentHub {
   #retire(live, disposeBackend) {
     const closing = (async () => {
       if (disposeBackend) await live.session.dispose().catch(() => {});
-      await live.staged.dispose().catch(error => this.#logger?.warn?.(`agents: image cleanup failed (${error?.code ?? error})`));
+      await live.staged.dispose().catch(error => {
+        this.#logger?.warn?.(`agents: image cleanup failed (${error?.code ?? error})`);
+        this.#uncleaned.add(live.staged);
+      });
       live.uploads?.dispose();
     })().finally(() => this.#closing.delete(closing));
     live.closing = closing;
