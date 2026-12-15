@@ -36,7 +36,7 @@ import 'terminal_screen.dart';
 /// Leaving the page only disconnects: the terminal keeps running in the engine
 /// and reattaches on return. Only closing a tab ends its process.
 class TerminalPage extends ConsumerStatefulWidget {
-  const TerminalPage({super.key, required this.sessionId, this.input});
+  const TerminalPage({super.key, required this.sessionId, this.input, this.cwd});
 
   final String sessionId;
 
@@ -44,8 +44,13 @@ class TerminalPage extends ConsumerStatefulWidget {
   /// command to run): never into one that may be in the middle of something.
   final String? input;
 
-  static Route<void> route(String sessionId, {String? input}) => MaterialPageRoute<void>(
-    builder: (_) => TerminalPage(sessionId: sessionId, input: input),
+  /// The folder its terminal starts in, where the terminals are the Host's
+  /// own ([hostTerminalOwner]): one already running there is shown instead of
+  /// starting another, unless there is [input] to type.
+  final String? cwd;
+
+  static Route<void> route(String sessionId, {String? input, String? cwd}) => MaterialPageRoute<void>(
+    builder: (_) => TerminalPage(sessionId: sessionId, input: input, cwd: cwd),
   );
 
   /// Side and bottom inset of the card; the top bar's buttons sit on the same
@@ -71,22 +76,34 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: () => ref.read(_provider.notifier).reconnectAll());
-    if (widget.input case final input?) {
-      // Its own terminal: the one the page made because there was none, or a
+    final input = widget.input;
+    final cwd = widget.cwd;
+    if (input != null || cwd != null) {
+      ref.read(_provider.notifier).startIn = cwd;
+      // Its own terminal: the one the page made because there was none, one
+      // already running in the folder asked for (with nothing to type), or a
       // new one beside those already running.
       String? own;
-      var typed = false;
+      var settled = false;
       ref.listenManual(_provider, fireImmediately: true, (_, next) {
-        if (typed || next.loading) return;
+        if (settled || next.loading) return;
         if (own == null) {
-          final had = next.tabs.any((t) => t.phase == TerminalPhase.live || t.phase == TerminalPhase.disconnected);
-          if (had) {
+          final running = next.tabs.where(
+            (t) => t.phase == TerminalPhase.live || t.phase == TerminalPhase.disconnected,
+          );
+          if (running.isNotEmpty) {
+            final there = input == null ? running.where((t) => t.info?.cwd == cwd).firstOrNull : null;
             own = '';
-            // Not from inside the notification: the new tab is selected as
-            // soon as it is asked for.
+            // Not from inside the notification: the tab is selected as soon
+            // as it is asked for.
             scheduleMicrotask(() {
               if (!mounted) return;
-              unawaited(ref.read(_provider.notifier).newTerminal());
+              final workspace = ref.read(_provider.notifier);
+              if (there != null) {
+                workspace.select(there.id);
+              } else {
+                unawaited(workspace.newTerminal());
+              }
               own = ref.read(_provider).selectedId;
             });
             return;
@@ -94,8 +111,13 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
           own = next.selectedId;
         }
         final tab = next.selected;
-        if (tab == null || tab.id != own || tab.phase != TerminalPhase.live || !tab.writable) return;
-        typed = true;
+        if (tab == null || tab.id != own) return;
+        if (input == null) {
+          settled = true;
+          return;
+        }
+        if (tab.phase != TerminalPhase.live || !tab.writable) return;
+        settled = true;
         ref.read(_provider.notifier).send(tab.id, input);
       });
     }
