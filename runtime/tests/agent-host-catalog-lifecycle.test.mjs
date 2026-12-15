@@ -1,10 +1,10 @@
 // Catalog queries own transient processes even when no session or HTTP response does.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { setImmediate as turn, setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as turn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { AgentHub as HostHub } from '../agent-host/lib/agents/hub.js';
 import { AgentHub as BridgeHub } from '../bridge/dsh-go-bridge/lib/agents/hub.js';
@@ -36,7 +36,7 @@ function fixture(t, [, Hub, vendor], { native = false, holdLoad = false } = {}) 
       async closeAllCodexHubs() { sharedCloses++; await vendor.closeAllCodexHubs(); },
     };
   } });
-  const rows = () => readdirSync(records).filter(file => /^\d+\.json$/.test(file)).map(file => JSON.parse(readFileSync(join(records, file), 'utf8')));
+  const rows = () => readdirSync(records).filter(file => /^\d+\.(initialize|listing)\.json$/.test(file)).map(file => JSON.parse(readFileSync(join(records, file), 'utf8')));
   const release = (pid, error) => atomic(join(records, `${pid}.release.json`), error ? { error } : {});
   const query = cwd => {
     const request = hub.sessions(native ? 'codex' : 'acp:catalog-fixture', { cwd });
@@ -57,13 +57,18 @@ function fixture(t, [, Hub, vendor], { native = false, holdLoad = false } = {}) 
   });
   return { root, hub, query, entered, loadRelease, release,
     get nativeCalls() { return nativeCalls; }, get sharedCloses() { return sharedCloses; },
-    async listing(cwd) {
-      for (let i = 0; i < 250; i++) {
-        const row = rows().find(row => row.phase === 'listing' && row.cwd === cwd);
-        if (row) { assert.ok(Number.isSafeInteger(row.pid) && row.pid > 0); return row; }
-        await delay(10);
-      }
-      assert.fail('the local ACP catalog did not enter session/list');
+    // Resolves when the fixture records session/list for `cwd`; fails if `query` settles first.
+    listing(cwd, query) {
+      return new Promise((resolve, reject) => {
+        const check = () => {
+          const row = rows().find(row => row.phase === 'listing' && row.cwd === cwd);
+          if (row) { watcher.close(); resolve(row); }
+        };
+        const watcher = watch(records, check);
+        query.then(value => reject(new Error(`catalog query settled before session/list: ${JSON.stringify(value)}`)), reject)
+          .finally(() => watcher.close());
+        check();
+      });
     },
     async prepare() {
       const row = (await hub.list()).find(row => row.id === 'acp:catalog-fixture');
@@ -78,7 +83,7 @@ for (const implementation of implementations) {
     const f = fixture(t, implementation);
     await f.prepare();
     const cwd = join(f.root, 'one');
-    const query = f.query(cwd), row = await f.listing(cwd);
+    const query = f.query(cwd), row = await f.listing(cwd, query);
     let outcome;
     // No HTTP response is keeping the host alive for this query.
     const disposal = f.hub.dispose().then(() => { outcome = 'closed'; }, error => { outcome = error; });
@@ -95,8 +100,9 @@ for (const implementation of implementations) {
     const f = fixture(t, implementation);
     await f.prepare();
     const a = join(f.root, 'failed'), b = join(f.root, 'pending');
-    const first = f.query(a).then(value => ({ value }), error => ({ error })), second = f.query(b);
-    const [one, two] = await Promise.all([f.listing(a), f.listing(b)]);
+    const failing = f.query(a), second = f.query(b);
+    const first = failing.then(value => ({ value }), error => ({ error }));
+    const [one, two] = await Promise.all([f.listing(a, failing), f.listing(b, second)]);
     let outcome;
     const disposal = f.hub.dispose().then(() => { outcome = 'closed'; }, error => { outcome = error; });
     f.release(one.pid, 'fixture session/list failed');

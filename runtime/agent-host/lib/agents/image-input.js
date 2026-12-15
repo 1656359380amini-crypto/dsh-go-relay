@@ -139,14 +139,19 @@ export class StagedImages {
     }
   }
 
-  /** Remove every staged file, including those of writes still in flight. */
+  /** Remove every staged file, including those of writes still in flight. A failed removal can be retried. */
   dispose() {
     this.#closed = true;
     this.#disposal ??= (async () => {
       await Promise.allSettled([...this.#staging]);
-      await Promise.all([...this.#directories].map(directory => rm(directory, { recursive: true, force: true })));
-      this.#directories.clear();
-    })();
+      await Promise.all([...this.#directories].map(async directory => {
+        await rm(directory, { recursive: true, force: true });
+        this.#directories.delete(directory);
+      }));
+    })().catch(error => {
+      this.#disposal = undefined;
+      throw error;
+    });
     return this.#disposal;
   }
 }

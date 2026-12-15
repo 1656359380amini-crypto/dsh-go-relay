@@ -4,8 +4,9 @@ const { join } = require('node:path');
 const { createInterface } = require('node:readline');
 
 const root = process.argv[2];
-const record = join(root, `${process.pid}.json`);
+// One file per phase: Windows refuses to rename over a file the test is reading.
 const mark = value => {
+  const record = join(root, `${process.pid}.${value.phase}.json`);
   writeFileSync(`${record}.tmp`, JSON.stringify({ pid: process.pid, ...value }));
   renameSync(`${record}.tmp`, record);
 };
