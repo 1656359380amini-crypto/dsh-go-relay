@@ -231,7 +231,7 @@ for (const [name, path] of [['host', '../agent-host/'], ['bridge', '../bridge/ds
       ACP_PRESETS: [{ key: 'catalog-fixture', label: 'Fixture', command: process.execPath,
         args: [fileURLToPath(new URL('./fixtures/agent-host-catalog.cjs', import.meta.url)), records] }],
     }) });
-    const rows = () => readdirSync(records).filter(name => /^\d+\.json$/.test(name)).map(name => JSON.parse(readFileSync(join(records, name), 'utf8')));
+    const rows = () => readdirSync(records).filter(name => /^\d+\.(initialize|listing)\.json$/.test(name)).map(name => JSON.parse(readFileSync(join(records, name), 'utf8')));
     const release = pid => {
       const file = join(records, `${pid}.release.json`);
       writeFileSync(file + '.tmp', '{}'); renameSync(file + '.tmp', file);
