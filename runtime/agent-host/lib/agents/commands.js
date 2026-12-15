@@ -72,8 +72,8 @@ export function createAgentCommands(hub, {
       return hub.apiKeys(str(message.backend, 128) ?? '');
     },
     async 'api-key-save'(message) {
-      const { name, baseUrl, key, model } = message;
-      return hub.saveApiKey(str(message.backend, 128) ?? '', { name, baseUrl, key, model });
+      const { name, baseUrl, key, model, api } = message;
+      return hub.saveApiKey(str(message.backend, 128) ?? '', { name, baseUrl, key, model, api });
     },
     // `keyId`, not `id`: `id` is the channel request's own.
     async 'api-key-use'(message) {
@@ -111,8 +111,10 @@ export function createAgentCommands(hub, {
     async auth(message) {
       // With a backend: sign that CLI in on the host. With a key: a live session's own sign-in.
       if (message.backend !== undefined) {
-        if (!['status', 'login', 'cancel', 'submit'].includes(message.action)) throw bad('action must be status, login, cancel or submit');
-        return hub.authBackend(str(message.backend, 128) ?? '', message.action, str(message.loginId, 128), message.force === true, message.code);
+        if (!['status', 'login', 'cancel', 'submit', 'logout'].includes(message.action)) throw bad('action must be status, login, cancel, submit or logout');
+        if (message.type !== undefined && message.type !== 'oauth' && message.type !== 'api_key') throw bad('type must be oauth or api_key');
+        return hub.authBackend(str(message.backend, 128) ?? '', message.action, str(message.loginId, 128), message.force === true, message.code,
+          str(message.provider, 128), message.type);
       }
       if (message.action !== 'status' && message.action !== 'login') throw bad('action must be status or login');
       return hub.auth(str(message.key, 1024) ?? '', message.action);

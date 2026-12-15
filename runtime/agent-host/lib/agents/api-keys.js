@@ -7,9 +7,14 @@
 // Token refs are DSH Go's own (CHANNEL_DSH_GO_<BACKEND>_<ID>_TOKEN): dsh-TUI
 // keeps its channels elsewhere but shares the credential store, and removing
 // a key here must not erase a token one of its channels still uses.
+//
+// pi keeps compatible endpoints in its own models.json, key included; DSH Go's
+// live there under provider ids it owns (`dsh-go-<id>`), the rest of the file
+// is the user's. pi picks a model per session, so none is active.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { AgentError } from './errors.js';
 
 export const API_KEY_BACKENDS = new Set(['claude', 'codex', 'acp:agy']);
@@ -18,8 +23,25 @@ export const API_KEY_BACKENDS = new Set(['claude', 'codex', 'acp:agy']);
 const CLAUDE_MODEL_ENV = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
   'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_FABLE_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL'];
 
+// The protocols models-configuration.md names for a compatible endpoint.
+export const PI_APIS = new Set(['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']);
+const PI_OWNED = 'dsh-go-';
+
 const text = (value, max) => (typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined);
 const storeFailed = () => new AgentError('api-key-store-failed', 'the API key could not be read or saved on this host');
+
+/** Replaces `file` whole, readable only by this user. */
+function writeJson(file, data) {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(temporary, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    renameSync(temporary, file);
+  } catch {
+    try { rmSync(temporary, { force: true }); } catch {}
+    throw storeFailed();
+  }
+}
 
 // agy takes an official Gemini key, not a Claude/Codex relay URL or model.
 function agyMetadata(dir) {
@@ -34,15 +56,7 @@ function agyMetadata(dir) {
   const update = change => {
     const data = read();
     change(data);
-    const temporary = file + '.' + randomUUID() + '.tmp';
-    try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      writeFileSync(temporary, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-      renameSync(temporary, file);
-    } catch {
-      try { rmSync(temporary, { force: true }); } catch {}
-      throw storeFailed();
-    }
+    writeJson(file, data);
   };
   return {
     read() { const data = read(); return { active: data.active, channels: data.keys }; },
@@ -129,13 +143,7 @@ function deactivate(stores) {
   }
   if (data?.active === undefined) return;
   delete data.active;
-  try {
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    writeFileSync(temporary, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-    renameSync(temporary, file);
-  } catch {
-    throw storeFailed();
-  }
+  writeJson(file, data);
   resetModel(stores);
 }
 
@@ -166,29 +174,106 @@ export function agyApiKeyEnv(module, dir, debug) {
 }
 
 export function listApiKeys(module, backend, dir, debug) {
+  if (backend === 'acp:pi') return piView();
   return view(storesOf(module, backend, dir, debug));
 }
 
-/** Saves a key under its name; Claude/Codex also require baseUrl and accept model. */
-export function saveApiKey(module, backend, dir, raw, debug) {
-  const stores = storesOf(module, backend, dir, debug);
+/** A key's name, the key and, when the backend takes one, its validated base URL. */
+function keyFields(module, raw, withUrl) {
   const name = text(raw?.name, 128);
   const key = text(raw?.key, 8192);
   const baseUrl = text(raw?.baseUrl, 2048);
-  const model = text(raw?.model, 256);
-  const agy = backend === 'acp:agy';
-  if (!name || !key || (!agy && !baseUrl)) throw new AgentError('bad-request', agy
-    ? 'an API key needs a name and the key' : 'an API key needs a name, a base URL and the key');
+  if (!name || !key || (withUrl && !baseUrl)) throw new AgentError('bad-request', withUrl
+    ? 'an API key needs a name, a base URL and the key' : 'an API key needs a name and the key');
   // It ends up in a request header.
   if (!/^[\x21-\x7e]+$/.test(key)) throw new AgentError('api-key-invalid', 'an API key is printable ASCII without spaces');
-  let url;
-  if (!agy) {
-    try {
-      url = module.validateCodexBaseUrl(baseUrl);
-    } catch {
-      throw new AgentError('api-key-url-invalid', 'the base URL must be https (http only for localhost), without credentials, query or fragment');
-    }
+  if (!withUrl) return { name, key };
+  try {
+    return { name, key, url: module.validateCodexBaseUrl(baseUrl) };
+  } catch {
+    throw new AgentError('api-key-url-invalid', 'the base URL must be https (http only for localhost), without credentials, query or fragment');
   }
+}
+
+/** pi's models.json: PI_CODING_AGENT_DIR, else ~/.pi/agent, as pi resolves it. */
+function piModelsFile() {
+  const dir = process.env.PI_CODING_AGENT_DIR;
+  const agentDir = dir === '~' ? homedir() : dir?.startsWith('~/') ? join(homedir(), dir.slice(2)) : dir;
+  return join(agentDir || join(homedir(), '.pi', 'agent'), 'models.json');
+}
+
+const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The file as pi reads it: a BOM, `//` comments and trailing commas allowed. */
+function readPiModels(file) {
+  let source;
+  try {
+    source = readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw storeFailed();
+  }
+  const json = source.replace(/^\uFEFF/, '')
+    .replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, match => (match[0] === '"' ? match : ''))
+    .replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (match, tail) => tail ?? match);
+  let data;
+  try { data = JSON.parse(json); } catch { /* Reported below. */ }
+  if (!isObject(data) || !(data.providers === undefined || isObject(data.providers))) {
+    throw new AgentError('api-key-store-failed', 'pi\'s models.json is not valid; fix it on this host first');
+  }
+  return data;
+}
+
+// `$` and `!` start pi's environment and command references; `$$` and `$!` are themselves.
+const piKey = key => key.replace(/[$!]/g, '$$$&');
+
+function piView() {
+  const providers = readPiModels(piModelsFile()).providers ?? {};
+  return {
+    backend: 'acp:pi', active: null,
+    keys: Object.entries(providers).filter(([id, row]) => id.startsWith(PI_OWNED) && isObject(row)).map(([id, row]) => ({
+      id: id.slice(PI_OWNED.length), name: row.name ?? id, baseUrl: row.baseUrl,
+      model: (Array.isArray(row.models) ? row.models : []).map(model => model?.id).join(', '),
+      keyTail: String(row.apiKey ?? '').replace(/\$([$!])/g, '$1').slice(-4), api: row.api,
+    })),
+  };
+}
+
+function savePiEndpoint(module, raw) {
+  const { name, key, url } = keyFields(module, raw, true);
+  const models = text(raw?.model, 4096)?.split(',').map(model => model.trim()).filter(Boolean);
+  if (!models?.length) throw new AgentError('bad-request', 'a pi endpoint needs at least one model id');
+  const api = raw?.api ?? 'openai-completions';
+  if (!PI_APIS.has(api)) throw new AgentError('bad-request', `api must be one of ${[...PI_APIS].join(', ')}`);
+  const file = piModelsFile();
+  const data = readPiModels(file);
+  data.providers = { ...data.providers, [PI_OWNED + module.channelProfileSlug(name)]: {
+    name, baseUrl: url.replace(/\/$/, ''), api, apiKey: piKey(key), models: models.map(id => ({ id })),
+  } };
+  writeJson(file, data);
+  return piView();
+}
+
+function removePiEndpoint(id) {
+  const file = piModelsFile();
+  const data = readPiModels(file);
+  if (!Object.hasOwn(data.providers ?? {}, PI_OWNED + id)) throw new AgentError('unknown-api-key', 'no such API key on this host');
+  delete data.providers[PI_OWNED + id];
+  // What this hub added leaves nothing behind.
+  if (Object.keys(data.providers).length === 0) delete data.providers;
+  if (Object.keys(data).length === 0) {
+    try { rmSync(file); } catch { throw storeFailed(); }
+  } else writeJson(file, data);
+  return piView();
+}
+
+/** Saves a key under its name; Claude/Codex also require baseUrl and accept model, pi requires both. */
+export function saveApiKey(module, backend, dir, raw, debug) {
+  if (backend === 'acp:pi') return savePiEndpoint(module, raw);
+  const stores = storesOf(module, backend, dir, debug);
+  const agy = backend === 'acp:agy';
+  const { name, key, url } = keyFields(module, raw, !agy);
+  const model = text(raw?.model, 256);
   const id = module.channelProfileSlug(name);
   const tokenRef = stores.ref(id);
   stores.tokens.write(tokenRef, key);
@@ -212,6 +297,7 @@ export function useApiKey(module, backend, dir, id, debug) {
 }
 
 export function removeApiKey(module, backend, dir, id, debug) {
+  if (backend === 'acp:pi') return removePiEndpoint(id);
   const stores = storesOf(module, backend, dir, debug);
   const before = stores.channels.read();
   const channel = before.channels.find(row => row.id === id);

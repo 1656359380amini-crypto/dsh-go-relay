@@ -279,6 +279,7 @@ agy 不用 curl 和 bash（手机 rootfs 没有 curl），由桥用 Node 照官�
 - Codex：`{op:'auth',backend:'codex',action:'status'}` 跑 `codex login status`，回 `auth:'ok'|'missing'|'unknown'`；环境里有 `OPENAI_API_KEY` / `CODEX_API_KEY` 算 `ok`。`action:'login'` 在未登录时启动一次 `codex login --device-auth`，立即回 `{loginId,state:'starting'}`；之后用 `status` + `loginId` 轮询，识别出官方提示后为 `state:'waiting'`，带 `url`（只会是 `https://auth.openai.com/codex/device`）和 `code`。结束时 `state` 为 `completed`、`failed`、`cancelled` 或 `timed-out`（15 分钟），完成后清掉 Codex 的检测缓存。已登录时 `login` 报 `auth-already-signed-in`（设备登录会先清掉现有登录）；同时只有一个登录，第二个报 `auth-busy`。`cancel` + `loginId` 结束这次登录。
 - agy：`status` 跑 `agy login --status`，退出码 0 回 `auth:'ok'`，其他退出码回 `'missing'`，被杀或起不来回 `'unknown'`；视图是 `{method:'paste-code',command:'agy acp --login',login:true}`（`command` 是终端里登录的命令）。`login` 启动 `agy login --no-browser`，等它打出第一行链接后回 `{loginId,state:'waiting',url,input:'code'}`，不带 `code`；链接必须以 `https://accounts.google.com/` 开头，否则结束这次登录，`state:'failed'`、`error:'auth-output-unsupported'`。App 在系统浏览器里打开链接，用户登录后把 `https://antigravity.google/oauth-callback` 页上的授权码（或整条回调网址）带回来，发 `{op:'auth',backend:'acp:agy',action:'submit',loginId,code}`：`code` 去掉首尾空白后须是一行可打印 ASCII、不到 4 KB，否则报 `bad-request`；桥把它加换行写进 agy 的 stdin，等 agy 退出后回结果：退出码 0 为 `completed`，否则 `failed`，带清理过的最后 20 行 `tail`（其中的授权码换成 `[redacted]`）。一次登录只收一个码，答错要重新 `login`；已经结束的登录 `submit` 直接回它的结果。不登出现有账号，也不查是否已登录。`cancel` + `loginId` 杀掉 agy 进程；面板重开时 `status` 不带 `loginId` 会带回进行中的登录（含 `url`）。超时、忙碌、完成后清检测缓存与 Codex 相同。
 - Claude Code：和 agy 同一套 `paste-code` 流程。`status` 跑 `claude auth status`（退出码 0 是已登录），`login` 启动 `claude auth login`，链接必须在 `claude.com`、`claude.ai` 或 `platform.claude.com` 上；用户把回调页上的授权码带回来，`submit` 写进 stdin。主机 PATH 上没有 `claude` 时，用已安装的 Claude SDK 自带的运行时（`claude-sdk/node_modules/@anthropic-ai/claude-agent-sdk-<平台>-<架构>/claude`）；两者都没有报 `not-installed`。
+- pi：见「pi 主机登录与兼容端点」一节，同一个 `auth` op，`method:'providers'`。
 - 链接、验证码和授权码只在内存里，不进会话日志、事件或安装进度。
 
 ## 外部 Agent API Key
@@ -297,6 +298,81 @@ Claude Code 和 Codex 可以不登录账号，改用 API Key（官方，或兼�
 `acp:agy` 只用 `name/key`，忽略 `baseUrl/model`。它的 `backends/acp-agy/api-keys.json`（新文件 0600）仅存 `active` 与 `{id,name,tokenRef}`，不使用中转渠道或模型配置；Key 同样存 DSH 凭据库，引用前缀为 `CHANNEL_DSH_GO_ACP_AGY_`。新 ACP 会话和目录查询进程在启动时读取所选 Key，按 [agy 官方 ACP 文档](https://antigravity.google/docs/ide/extensions/acp/) 注入 `GEMINI_API_KEY`；已有进程保持启动环境。无 active 时保留父进程的 `GEMINI_API_KEY`，所以解除覆盖不等于强制账号登录；已选凭据不可用时拒绝启动。这里提供认证材料，不自动调用 `authenticate`，也不代表已经核实真实 agy 的认证持久性或账单路由。
 
 Key 只上行一次：回执、后端列表和日志都只有末四位 `keyTail`。后端列表的 `claude` / `codex` / `acp:agy` 行在有当前 Key 时带 `apiKey:{id,name}`，列表不读凭据库。Claude/Codex 的地址按适配器规则校验（https，仅 localhost 可 http；不带账号、查询、片段或像 Key 的路径段），不合格报 `api-key-url-invalid`；Key 须为可打印 ASCII，否则 `api-key-invalid`；写不进去报 `api-key-store-failed`；没有该 Key 报 `unknown-api-key`；其他后端报 `unsupported`。
+
+## pi 主机登录与兼容端点
+
+pi（`acp:pi`）的 `pi auth login` 一定要交互终端，所以桥不跑 CLI，而是用随桥分发的 `lib/agents/pi-auth.js` 起一个 `node` 子进程：从 PATH 上 `pi` 的真实位置（Linux/手机上是 npm 全局 bin 的符号链接，解析到 `…/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js`；Windows 上是 `pi.cmd` 旁边的同一路径）往上找到 `@earendil-works/pi-coding-agent` 包，导入它的 SDK（`ModelRuntime`），做和 CLI 一样的调用：`login(provider, type, interaction, {getDeviceId})`，成功后按 CLI 的做法刷新该提供方的模型目录（15 秒上限）。代理照 CLI 读 `settings.json` 的 `httpProxy`。凭据由 pi 自己写进 `<agent 目录>/auth.json`（`PI_CODING_AGENT_DIR`，默认 `~/.pi/agent`）。PATH 上没有 `pi` 报 `not-installed`；有 `pi` 但找不到 SDK 包（比如独立二进制）时 `auth:'unknown'`、`providers:[]`，`login` 报 `auth-command-failed`。
+
+请求（`backend:'acp:pi'`）：
+
+| action | 其他字段 | 说明 |
+|---|---|---|
+| `status` | `loginId?` | 重新列提供方；不带 `loginId` 时若有进行中的登录也一并带回 |
+| `login` | `provider`, `type?:'oauth'\|'api_key'` | 默认：有账号登录用 `oauth`，否则 `api_key`；同时只能一个，第二个报 `auth-busy`；不认识的 `provider` 报 `unknown-provider`，不提供该方式报 `bad-request` |
+| `submit` | `loginId`, `code` | 回答当前 `prompt`：`select` 发选项 `id`（不在选项里报 `bad-request`），其他类型发文本（可为空串，不超过 16 KB）；没有待答的 `prompt` 报 `bad-request` |
+| `cancel` | `loginId` | 结束这次登录（先让 SDK 自己取消，5 秒不退再杀进程组） |
+| `logout` | `provider` | 删掉 pi 存的该提供方凭据；环境变量和 models.json 不动；失败报 `auth-command-failed` |
+
+每个回复都是视图 V：
+
+```json
+{
+  "backend": "acp:pi", "method": "providers", "command": "pi auth login", "login": true,
+  "auth": "missing",
+  "providers": [
+    {"id": "anthropic", "name": "Anthropic", "signIn": "Anthropic (Claude Pro/Max)", "subscription": true, "apiKey": "Anthropic API key", "state": "missing"},
+    {"id": "deepseek", "name": "DeepSeek", "apiKey": "DeepSeek API key", "state": "ready", "via": "api_key", "source": "DEEPSEEK_API_KEY"},
+    {"id": "openai-codex", "name": "OpenAI Codex", "signIn": "OpenAI (ChatGPT Plus/Pro)", "subscription": true, "state": "missing"}
+  ]
+}
+```
+
+- `auth`：有任一提供方就绪为 `ready`（桥自己加的兼容端点也算），都没有为 `missing`，SDK 载入不了为 `unknown`。
+- `providers` 只列有账号登录或可交互填 Key 的提供方；`signIn` 是账号登录的名字（SDK 的 `loginLabel`，没有就用它的 `name`），`apiKey` 是填 Key 的名字；`source` 是 pi 报的来源：`stored`（auth.json）、环境变量名、`models_json_key` 等。桥自己的 `dsh-go-*` 端点不在这里，在 `api-keys` 里。
+- 登录中再带 `loginId, provider, state:'waiting'`，以及当前适用的：`url`（要打开的页面，只给 https）、`code`（设备码）、`message`（提供方最新的说明/进度，纯文本）、`prompt`（`{type:'text'|'secret'|'select'|'code', message, placeholder?, options?:[{id,label,description?}]}`，SDK 的 `manual_code` 记作 `code`）。结束态 `done`、`failed`（带清理过的 `error`）、`cancelled`；超时（15 分钟）算 `failed`。`login` 和 `submit` 都等到下一步（新的 `prompt`、要打开的页面或设备码）或结束才回，不需要轮询；设备码页面上完成授权后用 `status` + `loginId` 查结果。
+- SDK 给的浏览器 / 无头二选一（如 Anthropic、OpenAI Codex）原样作为 `select` 交给 App，桥不替用户选；浏览器方式的回调服务在主机本地，手机到不了时，用户把浏览器地址栏里的最终网址（或页面给的码）粘回来，作为 `code` 类 `prompt` 的回答。回调先到时这个 `prompt` 会消失、登录直接结束。
+- 用户填的 Key 和粘贴的码不进视图、日志或 `error`；设备码只在视图里给用户看。`error` 里出现它们时换成 `[redacted]`。
+
+示例（真实 pi 1.10.0，Key 是假的）：
+
+```json
+{"op":"auth","backend":"acp:pi","action":"login","provider":"deepseek"}
+→ {…V, "loginId":"6a0b…","provider":"deepseek","state":"waiting","prompt":{"type":"secret","message":"Enter DeepSeek API key"}}
+{"op":"auth","backend":"acp:pi","action":"submit","loginId":"6a0b…","code":"sk-…"}
+→ {…V, "auth":"ready","loginId":"6a0b…","provider":"deepseek","state":"done"}   // deepseek 行变成 state:'ready', via:'api_key', source:'stored'
+
+{"op":"auth","backend":"acp:pi","action":"login","provider":"openai-codex"}
+→ {…V, "state":"waiting","prompt":{"type":"select","message":"Select OpenAI Codex login method:","options":[{"id":"browser","label":"Browser login (default)"},{"id":"device_code","label":"Device code login (headless)"}]}}
+{"op":"auth","backend":"acp:pi","action":"submit","loginId":"…","code":"device_code"}
+→ {…V, "state":"waiting","url":"https://auth.openai.com/codex/device","code":"2FIV-OHR70"}
+
+{"op":"auth","backend":"acp:pi","action":"submit","loginId":"…","code":"browser"}   // Anthropic 选浏览器
+→ {…V, "state":"waiting","url":"https://claude.ai/oauth/authorize?…","message":"Complete login in your browser. If the browser is on another machine, paste the final redirect URL here.","prompt":{"type":"code","message":"Complete login in your browser, or paste the authorization code / redirect URL here:","placeholder":"http://localhost:53692/callback"}}
+```
+
+兼容端点走 `api-keys` 系列 op：
+
+| op | 输入 | result |
+|---|---|---|
+| `api-keys` | `backend:'acp:pi'` | `{backend,active:null,keys:[{id,name,baseUrl,model,keyTail,api}]}`（`model` 是模型 id 用 `, ` 连起来） |
+| `api-key-save` | `name,baseUrl,key,model,api?` | 同上；`model` 必填，一个或逗号分隔的几个；`api` 默认 `openai-completions` |
+| `api-key-remove` | `keyId` | 同上 |
+| `api-key-use` | | `unsupported`（pi 每个会话自己选模型，没有「当前 Key」） |
+
+端点写进 pi 自己的 `<agent 目录>/models.json`，提供方 id 是 `dsh-go-<由 name 派生的 id>`（同名覆盖），只列、只删这个前缀的；文件里其他内容按 pi 的读法解析（允许 BOM、`//` 注释、结尾逗号）后原样保留含义（注释不保留），临时文件改名写入、0600；文件不是合法 JSON 报 `api-key-store-failed`，不覆盖。删到最后什么都不剩时把文件删掉。`api` 可选值（pi 的 models-configuration.md 为兼容端点列的协议）：`openai-completions`（OpenAI Chat Completions，`/chat/completions`，多数中转、Ollama、vLLM 用这个）、`openai-responses`（OpenAI Responses API）、`anthropic-messages`（Anthropic Messages API）、`google-generative-ai`（Gemini API）。Key 里的 `$` 和 `!` 会被 pi 当成环境变量和命令引用，写入时转义成 `$$`、`$!`。地址、Key 的校验和错误码与 Claude/Codex 相同。
+
+```json
+{"op":"api-key-save","backend":"acp:pi","name":"My Relay","baseUrl":"https://relay.example.com/v1","key":"sk-…","model":"deepseek-chat, deepseek-reasoner","api":"anthropic-messages"}
+→ {"backend":"acp:pi","active":null,"keys":[{"id":"my-relay","name":"My Relay","baseUrl":"https://relay.example.com/v1","model":"deepseek-chat, deepseek-reasoner","keyTail":"wxyz","api":"anthropic-messages"}]}
+```
+
+models.json 里写成：
+
+```json
+{"providers":{"dsh-go-my-relay":{"name":"My Relay","baseUrl":"https://relay.example.com/v1","api":"anthropic-messages","apiKey":"sk-…","models":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"}]}}}
+```
+
+后端列表里 `acp:pi` 行带 `loginInSession:false`：pi-acp 会话内的登录只有「在终端里启动 pi」，App 做不到，`/login` 改开主机登录页。`acp:pi` 不进 `apiKey:{id,name}`（没有当前 Key）。
 
 ## 外部 Agent 文件附件
 

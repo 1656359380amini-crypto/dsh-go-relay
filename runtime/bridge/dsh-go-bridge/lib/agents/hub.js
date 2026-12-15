@@ -186,8 +186,9 @@ export class AgentHub {
         kind: kindOf(backend.id),
         ...(backend.id.startsWith('acp:custom-') ? { custom: true } : {}),
         ...(detection ?? { unknown: true }),
-        // Claude's login needs a browser callback on the host, which the App cannot give.
-        ...(backend.id === 'claude' ? { loginInSession: false } : {}),
+        // Claude's in-session login needs a browser callback on the host and pi's a terminal,
+        // which the App cannot give: it signs them in on the host (login.js).
+        ...(backend.id === 'claude' || backend.id === 'acp:pi' ? { loginInSession: false } : {}),
         ...(install ? { install: { kind: install.kind, version: install.version } } : {}),
         // What new sessions run on instead of the account sign-in.
         ...(apiKey ? { apiKey } : {}),
@@ -709,9 +710,9 @@ export class AgentHub {
   }
 
   /** Signs a backend's CLI in on this host, before any session (login.js). */
-  authBackend(backend, action, loginId, force = false, code = undefined) {
+  authBackend(backend, action, loginId, force = false, code = undefined, provider = undefined, type = undefined) {
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
-    return this.#login.auth(backend, action, loginId, force, code);
+    return this.#login.auth(backend, action, loginId, force, code, provider, type);
   }
 
   async close(key) {
