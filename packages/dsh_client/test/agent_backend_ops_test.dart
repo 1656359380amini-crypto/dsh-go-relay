@@ -346,7 +346,13 @@ void main() {
     await channel.useModelChannel('deepseek', 'acp:pi', on: true);
     await channel.noteModelChannelDsh('deepseek', null);
     await channel.removeModelChannel('deepseek');
-    expect(socket.sent.skip(1).map((r) => (r['op'], r['channelId'], r['key'], r['backend'], r['on'], r.containsKey('route'))), [
+    socket.result = {'models': ['a', 'b']};
+    expect(await channel.listChannelModels(one.endpoints, key: 'sk-test'), ['a', 'b']);
+    expect(await channel.listChannelModels(one.endpoints, id: 'deepseek'), ['a', 'b']);
+    expect(socket.sent.skip(6).map((r) => (r['op'], r['channelId'], r['key'])), [
+      ('channel-models', null, 'sk-test'), ('channel-models', 'deepseek', null)]);
+    expect(socket.sent.last['endpoints'], one.endpoints);
+    expect(socket.sent.skip(1).take(5).map((r) => (r['op'], r['channelId'], r['key'], r['backend'], r['on'], r.containsKey('route'))), [
       ('channel-save', null, 'sk-test', null, null, false), ('channel-save', 'deepseek', null, null, null, false),
       ('channel-use', 'deepseek', null, 'acp:pi', true, false), ('channel-dsh', 'deepseek', null, null, null, true),
       ('channel-remove', 'deepseek', null, null, null, false),

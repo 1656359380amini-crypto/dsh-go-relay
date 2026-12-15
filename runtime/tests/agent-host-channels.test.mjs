@@ -1,6 +1,7 @@
 // Model channels against the vendored dsh-TUI stores and a fake pi package on
 // PATH, in a temporary home: no real agent, credential, key or network.
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -211,4 +212,47 @@ test('frames are checked at the edge', async t => {
   assert.equal((await f.run({ op: 'channel-use', channelId: 'nope', backend: 'claude', on: true })).error.code, 'unknown-channel');
   assert.equal((await f.run({ op: 'channel-use', channelId: 'relay', backend: 'acp:opencode', on: true })).error.code, 'bad-request');
   assert.equal((await f.run({ op: 'channel-dsh', channelId: 'relay', route: 5 })).error.code, 'bad-request');
+});
+
+test('a service is asked which models it serves, with the key typed or the saved one', async t => {
+  const f = fixture(t);
+  const seen = [];
+  const server = createServer((request, response) => {
+    seen.push([request.url, request.headers.authorization ?? request.headers['x-api-key'] ?? request.headers['x-goog-api-key']]);
+    const answer = {
+      '/v1/models': request.headers.authorization === `Bearer ${KEY}` && { data: [{ id: 'b-model' }, { id: 'a-model' }, { id: 'b-model' }] },
+      '/claude/v1/models?limit=1000': request.headers.authorization === `Bearer ${KEY}` && { data: [{ id: 'claude-like' }] },
+      '/google/models?pageSize=1000': { models: [
+        { name: 'models/gemini-chat', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embedder', supportedGenerationMethods: ['embedContent'] }] },
+      '/empty/models': { data: [] },
+    }[request.url];
+    response.writeHead(answer ? 200 : answer === false ? 401 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(answer || {}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const ask = fields => f.run({ op: 'channel-models', ...fields });
+
+  assert.deepEqual((await ask({ endpoints: { openai: `${base}/v1` }, key: KEY })).result, { models: ['a-model', 'b-model'] });
+  // A service speaking Anthropic's protocol that wants a bearer is asked a second time.
+  assert.deepEqual((await ask({ endpoints: { anthropic: `${base}/claude` }, key: KEY })).result, { models: ['claude-like'] });
+  assert.deepEqual(seen.slice(-2), [['/claude/v1/models?limit=1000', KEY], ['/claude/v1/models?limit=1000', `Bearer ${KEY}`]]);
+  assert.deepEqual((await ask({ endpoints: { gemini: `${base}/google` }, key: KEY })).result, { models: ['gemini-chat'] });
+  // The first address that lists anything answers.
+  assert.deepEqual((await ask({ endpoints: { anthropic: `${base}/none`, openai: `${base}/v1` }, key: KEY })).result, { models: ['a-model', 'b-model'] });
+
+  for (const [fields, detail] of [
+    [{ endpoints: { openai: `${base}/v1` }, key: OTHER }, 'HTTP 401'],
+    [{ endpoints: { openai: `${base}/none` }, key: KEY }, 'HTTP 404'],
+    [{ endpoints: { openai: `${base}/empty` }, key: KEY }, 'no model list'],
+  ]) {
+    const { error } = await ask(fields);
+    assert.deepEqual([error.code, error.message], ['models-unavailable', detail]);
+  }
+  assert.equal((await ask({ endpoints: { openai: `${base}/v1` } })).error.code, 'bad-request');
+
+  // A saved channel is asked with its own key.
+  await f.run({ op: 'channel-save', name: 'Relay', endpoints: { openai: `${base}/v1` }, models: ['a-model'], key: KEY });
+  assert.deepEqual((await ask({ channelId: 'relay', endpoints: { openai: `${base}/v1` } })).result, { models: ['a-model', 'b-model'] });
+  assert.equal((await ask({ channelId: 'nope', endpoints: { openai: `${base}/v1` } })).error.code, 'unknown-channel');
 });

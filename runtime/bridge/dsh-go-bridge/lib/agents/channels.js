@@ -57,27 +57,88 @@ const usesOf = (channel, key, { rows, auth }) => CHANNEL_TARGETS.filter(backend 
   ? rows[backend].keys.some(row => row.id === nativeId(channel, backend)) || piSignedIn(channel, key, auth)
   : rows[backend].active === nativeId(channel, backend)));
 
-/** A channel from the App: checked addresses, models and key; an absent key is undefined. */
-function fieldsOf(module, raw) {
-  const name = text(raw.name, 128);
-  if (!name) throw bad('a channel needs a name');
-  const endpoints = raw.endpoints;
+/** The addresses the App sent, checked; an empty Gemini address stays empty. */
+function endpointsOf(module, endpoints) {
   if (!isObject(endpoints) || Object.entries(endpoints).some(([protocol, address]) => !PROTOCOLS.includes(protocol)
     || typeof address !== 'string' || address.length > 2048)) {
     throw bad(`endpoints maps ${PROTOCOLS.join(', ')} to an address`);
   }
-  const models = raw.models ?? [];
-  if (!Array.isArray(models) || models.length > 64 || !models.every(model => text(model, 256))) throw bad('models is a list of model ids');
+  return Object.fromEntries(PROTOCOLS.filter(protocol => endpoints[protocol] !== undefined).map(protocol => [protocol,
+    protocol === 'gemini' && !endpoints.gemini.trim() ? '' : checkedUrl(module, endpoints[protocol]).replace(/\/$/, '')]));
+}
+
+/** The key as typed: absent is undefined, empty is refused. */
+function keyOf(raw) {
   const key = raw.key === undefined ? undefined : text(raw.key, 8192);
   if (raw.key !== undefined && key === undefined) throw bad('key must not be empty');
+  return key && checkedKey(key);
+}
+
+// Where each protocol lists its models and how it takes the key, in the
+// order the addresses are asked. Anthropic's own takes x-api-key; services
+// that speak its protocol often take a bearer instead.
+const bearer = key => ({ authorization: `Bearer ${key}` });
+const MODEL_LISTS = {
+  openai: (base, key) => [`${base}/models`, [bearer(key)]],
+  responses: (base, key) => [`${base}/models`, [bearer(key)]],
+  anthropic: (base, key) => [`${base}${base.endsWith('/v1') ? '' : '/v1'}/models?limit=1000`,
+    [{ 'x-api-key': key, 'anthropic-version': '2023-06-01' }, bearer(key)]],
+  gemini: (base, key) => [`${base || GOOGLE}/models?pageSize=1000`, [{ 'x-goog-api-key': key }]],
+};
+
+/** The model ids in a list answer: OpenAI's and Anthropic's `data`, Gemini's `models`, or a bare list. */
+function modelIds(body) {
+  const rows = [body, body?.data, body?.models].find(Array.isArray);
+  if (rows === undefined) return [];
+  const ids = rows
+    // Gemini also lists what cannot chat (embeddings and the like).
+    .filter(row => !Array.isArray(row?.supportedGenerationMethods) || row.supportedGenerationMethods.includes('generateContent'))
+    .map(row => (typeof row === 'string' ? row : row?.id ?? row?.name))
+    .filter(id => text(id, 256))
+    .map(id => id.trim().replace(/^models\//, ''));
+  return [...new Set(ids)].sort();
+}
+
+/**
+ * Asks the service which models it serves: the first address that answers
+ * with a list wins. A redirect is not followed, since the key would go with it.
+ */
+export async function listChannelModels({ endpoints, key }, { timeoutMs = 15_000 } = {}) {
+  let failure;
+  for (const protocol of Object.keys(MODEL_LISTS).filter(each => endpoints[each] !== undefined)) {
+    const [url, auths] = MODEL_LISTS[protocol](endpoints[protocol], key);
+    for (const headers of auths) {
+      try {
+        const response = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+        if (!response.ok) {
+          failure ??= `HTTP ${response.status}`;
+          continue;
+        }
+        const ids = modelIds(await response.json());
+        if (ids.length > 0) return ids.slice(0, 1000);
+        failure ??= 'no model list';
+      } catch (error) {
+        failure ??= error.name === 'TimeoutError' ? 'timeout' : error.name === 'SyntaxError' ? 'no model list' : 'unreachable';
+      }
+      break;
+    }
+  }
+  throw new AgentError('models-unavailable', failure ?? 'no address to ask');
+}
+
+/** A channel from the App: checked addresses, models and key; an absent key is undefined. */
+function fieldsOf(module, raw) {
+  const name = text(raw.name, 128);
+  if (!name) throw bad('a channel needs a name');
+  const models = raw.models ?? [];
+  if (!Array.isArray(models) || models.length > 1000 || !models.every(model => text(model, 256))) throw bad('models is a list of model ids');
   const piProvider = raw.piProvider ?? undefined;
   if (piProvider !== undefined && !/^[a-z0-9][a-z0-9.-]{0,63}$/.test(piProvider)) throw bad('piProvider is a pi provider id');
   return {
-    key: key && checkedKey(key),
+    key: keyOf(raw),
     fields: {
       name,
-      endpoints: Object.fromEntries(PROTOCOLS.filter(protocol => endpoints[protocol] !== undefined).map(protocol => [protocol,
-        protocol === 'gemini' && !endpoints.gemini.trim() ? '' : checkedUrl(module, endpoints[protocol]).replace(/\/$/, '')])),
+      endpoints: endpointsOf(module, raw.endpoints),
       models: [...new Set(models.map(model => model.trim()))],
       ...(piProvider === undefined ? {} : { piProvider }),
     },
@@ -189,6 +250,14 @@ export class ModelChannels {
     }
     if (changed) this.#write(channels);
     return channels;
+  }
+
+  /** What to ask for a model list: the addresses as sent, with the key typed or else the saved channel's. */
+  modelSource(raw) {
+    const endpoints = endpointsOf(this.#module, raw.endpoints);
+    const key = keyOf(raw) ?? (raw.channelId === undefined ? undefined : this.#key(this.#find(this.#read(), raw.channelId)));
+    if (!key) throw bad('listing models needs the key');
+    return { endpoints, key };
   }
 
   async list() {

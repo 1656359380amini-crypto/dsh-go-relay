@@ -33,7 +33,7 @@ import { AgentError } from './errors.js';
 import { createHandoff } from './handoff.js';
 import { decodeImages, imageLimits, StagedImages } from './image-input.js';
 import { AgentLogin } from './login.js';
-import { CHANNEL_TARGETS, ModelChannels } from './channels.js';
+import { CHANNEL_TARGETS, ModelChannels, listChannelModels } from './channels.js';
 import { SessionCost } from './session-cost.js';
 import { SessionSettings } from './session-settings.js';
 import { FileUploads } from './file-upload.js';
@@ -280,6 +280,11 @@ export class AgentHub {
   removeChannel(id) { return this.#changeChannels(channels => channels.remove(id)); }
 
   channelDsh(id, route) { return this.#channelOp(channels => channels.dsh(id, route)); }
+
+  /** The models a service lists for an address and key; the request is not queued behind channel changes. */
+  async channelModels(raw) {
+    return { models: await listChannelModels(await this.#channelOp(channels => channels.modelSource(raw))) };
+  }
 
   #channelOp(run) {
     const op = this.#channelOps.then(async () => {

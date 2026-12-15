@@ -387,6 +387,7 @@ models.json 里写成：
 | `channel-use` | `channelId,backend,on:boolean` | `{channel:C}` |
 | `channel-remove` | `channelId` | `{}` |
 | `channel-dsh` | `channelId,route:string\|null` | `{channel:C}` |
+| `channel-models` | `endpoints,key?,channelId?` | `{models:[id]}`：主机拿地址和 Key 去问服务有哪些模型（OpenAI/Responses 问 `<地址>/models`，Anthropic 问 `<地址>/v1/models`，Gemini 问 `<地址>/models`），按协议顺序第一个给出列表的作数，id 去重排序；不带 `key` 时用 `channelId` 那条渠道存着的 Key；不跟随重定向；不改任何存储 |
 
 渠道 id 字段叫 `channelId`，不叫 `id`：`id` 是 Agent channel 请求自己的。
 
@@ -402,7 +403,7 @@ models.json 里写成：
 
 改 Key、地址或模型会重新写进所有在用的 Agent（不再适合的就撤掉）；删除渠道先从所有 Agent 撤掉。`api-keys` 系列旧 op 照常工作；列出渠道时，各 Agent 存储里登记不认识的行（Claude/Codex 渠道、agy Key、pi 的 `dsh-go-*` 端点）收编成渠道，服务（主机名）和 Key 都相同的几行合成一个渠道，原生 id 不同的记在登记里；pi 内置提供方的凭据（可能是账号登录）不收编。
 
-错误码：`unknown-channel`；`channel-unfit`（该 Agent 用不了）；`not-installed`（走 pi 登录但 pi 没装）；地址、Key 的校验和其余错误码同 `api-key-save`（`bad-request`、`api-key-invalid`、`api-key-url-invalid`、`api-key-store-failed`）；重名报 `bad-request`。
+错误码：`unknown-channel`；`models-unavailable`（`channel-models` 没问到列表，`message` 是 `HTTP <状态>`、`timeout`、`unreachable` 或 `no model list`）；`channel-unfit`（该 Agent 用不了）；`not-installed`（走 pi 登录但 pi 没装）；地址、Key 的校验和其余错误码同 `api-key-save`（`bad-request`、`api-key-invalid`、`api-key-url-invalid`、`api-key-store-failed`）；重名报 `bad-request`。
 
 ```json
 {"op":"channel-save","name":"DeepSeek","endpoints":{"anthropic":"https://api.deepseek.com/anthropic","openai":"https://api.deepseek.com"},"models":["deepseek-chat"],"piProvider":"deepseek","key":"sk-…"}

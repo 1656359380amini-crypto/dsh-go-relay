@@ -107,6 +107,10 @@ export function createAgentCommands(hub, {
     async 'channel-remove'(message) {
       return hub.removeChannel(channelIdOf(message));
     },
+    async 'channel-models'(message) {
+      const { endpoints, key } = message;
+      return hub.channelModels({ channelId: channelIdOf(message, true), endpoints, key });
+    },
     async 'channel-dsh'(message) {
       const route = message.route === null ? null : str(message.route, 256);
       if (!route && route !== null) throw bad('route must be a DSH route id or null');

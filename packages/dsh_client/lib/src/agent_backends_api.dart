@@ -791,6 +791,13 @@ class AgentChannel {
   Future<void> removeModelChannel(String id) =>
       request('channel-remove', {'channelId': id}, timeout: const Duration(minutes: 2));
 
+  /// The models the service at [endpoints] lists, asked by the Host with [key], or with the key of the saved
+  /// channel [id] when none is typed. Throws `agent-backends/models-unavailable` when the service lists none.
+  Future<List<String>> listChannelModels(Map<String, String> endpoints, {String? key, String? id}) async => [
+    ...?asList(asMapOrEmpty(await request('channel-models', {'channelId': ?id, 'endpoints': endpoints, 'key': ?key},
+      timeout: const Duration(seconds: 40)))['models'])?.whereType<String>(),
+  ];
+
   /// Records the DSH engine route the App also gave the channel to (null: none any more).
   Future<ModelChannel> noteModelChannelDsh(String id, String? route) async => ModelChannel.fromJson(
     asMapOrEmpty(await request('channel-dsh', {'channelId': id, 'route': route}))['channel']);
