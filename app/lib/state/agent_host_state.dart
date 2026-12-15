@@ -80,7 +80,6 @@ class AgentHostController extends Notifier<AgentHostView> {
 
   final HostRef host;
   AgentHostLink? _link;
-  late Future<SharedPreferences> _prefs;
 
   /// This phone's choice; null until it has made one.
   bool? _wanted;
@@ -104,16 +103,27 @@ class AgentHostController extends Notifier<AgentHostView> {
       _link = null;
       unawaited(hostLink.close());
     });
-    _prefs = SharedPreferences.getInstance();
     _loaded = _load();
     return const AgentHostView(supported: true);
   }
 
   Future<void> _load() async {
-    final prefs = await _prefs;
-    if (!ref.mounted) return;
-    _wanted = prefs.getBool(_onKey);
-    state = state.copyWith(on: _wanted ?? false, autoUpdate: prefs.getBool(_updateKey) ?? true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!ref.mounted) return;
+      _wanted = prefs.getBool(_onKey);
+      state = state.copyWith(on: _wanted ?? false, autoUpdate: prefs.getBool(_updateKey) ?? true);
+    } catch (_) {
+      // Unreadable: as on a phone that has made no choice yet.
+    }
+  }
+
+  Future<void> _save(String key, bool value) async {
+    try {
+      await (await SharedPreferences.getInstance()).setBool(key, value);
+    } catch (_) {
+      // The choice holds until the app closes.
+    }
   }
 
   /// Where this computer's agents are; null when it is off here, and DSH's
@@ -215,7 +225,7 @@ class AgentHostController extends Notifier<AgentHostView> {
       work: () => on ? AgentHostWork.starting : AgentHostWork.stopping,
       error: () => null,
     );
-    await (await _prefs).setBool(_onKey, on);
+    await _save(_onKey, on);
     if (!_current(link)) return;
     if (on) {
       link.forget(); // look again: it may have ended since
@@ -236,7 +246,7 @@ class AgentHostController extends Notifier<AgentHostView> {
     if (link == null || installed == null || state.work != null) return;
     _wanted = false;
     _set(work: AgentHostWork.removing);
-    await (await _prefs).setBool(_onKey, false);
+    await _save(_onKey, false);
     if (!_current(link)) return;
     await _ending(link, AgentHostWork.removing, () => link.uninstall(installed.hash));
     if (_current(link) && state.error == null) state = state.copyWith(installed: () => null);
@@ -275,7 +285,7 @@ class AgentHostController extends Notifier<AgentHostView> {
 
   Future<void> setAutoUpdate(bool on) async {
     state = state.copyWith(autoUpdate: on);
-    await (await _prefs).setBool(_updateKey, on);
+    await _save(_updateKey, on);
     if (on && state.updateReady) await update();
   }
 
