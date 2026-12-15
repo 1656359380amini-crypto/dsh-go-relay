@@ -1038,7 +1038,7 @@ extension AgentBackendsApi on DshClient {
       return AgentBackendsSnapshot.fromJson(await _agentRemoteCall(this,
           {'op': 'list', 'lang': lang, 'refresh': refresh, 'only': ?only}, const Duration(seconds: 45)));
     }
-    final response = await _agentConnection().get(
+    final response = await (await _agentConnection()).get(
       agentBackendsPath,
       query: {'lang': lang, if (refresh) 'refresh': '1', if (only != null) 'only': jsonEncode(only)},
       timeout: const Duration(seconds: 45),
@@ -1053,7 +1053,7 @@ extension AgentBackendsApi on DshClient {
       return asListOrEmpty(result['sessions']).map(AgentSessionSummary.fromJson).toList(growable: false);
     }
     const path = '$agentBackendsPath/sessions';
-    final response = await _agentConnection().get(
+    final response = await (await _agentConnection()).get(
       path,
       query: {'backend': backend, 'cwd': ?cwd, 'lang': lang},
       timeout: const Duration(seconds: 45),
@@ -1066,7 +1066,7 @@ extension AgentBackendsApi on DshClient {
   /// An image an agent event carries (see `AgentImage`).
   Future<List<int>> agentImage(String key, String id) async {
     if (carrier is! DshHttpCarrier) return _agentRemoteImage(this, key, id);
-    final response = await _agentConnection().get(
+    final response = await (await _agentConnection()).get(
       '$agentBackendsPath/image',
       query: {'key': key, 'id': id},
       timeout: const Duration(seconds: 60),
@@ -1080,11 +1080,11 @@ extension AgentBackendsApi on DshClient {
 
   AgentChannel openAgentChannel() {
     if (carrier is! DshHttpCarrier && canReachAgentBackends) return AgentChannel._viaRemote(this);
-    final connection = _agentConnection();
-    return AgentChannel(() => connection.connectWebSocket(agentBackendsChannelPath));
+    return AgentChannel(() async => (await _agentConnection()).connectWebSocket(agentBackendsChannelPath));
   }
 
-  DshConnection _agentConnection() {
+  Future<DshConnection> _agentConnection() async {
+    if (await agentHost?.call() case final host?) return host;
     final carrier = this.carrier;
     if (carrier is! DshHttpCarrier) {
       throw const DshRemoteException('agent-backends/unsupported', 'This connection cannot reach agent backends');

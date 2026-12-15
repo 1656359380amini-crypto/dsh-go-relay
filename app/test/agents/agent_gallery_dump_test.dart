@@ -22,7 +22,9 @@ import 'dart:ui' as ui;
 import 'package:dsh_app/state/agent_known_state.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/remote/ssh/agent_host_link.dart';
 import 'package:dsh_app/state/agent_backend_state.dart';
+import 'package:dsh_app/state/agent_host_state.dart';
 import 'package:dsh_app/state/agent_settings_state.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/state/balance_state.dart';
@@ -894,6 +896,7 @@ List<Override> _overrides({
   String? backend = 'claude',
   AgentChatView? chat,
   AgentBackendsSnapshot? backends,
+  bool noAgents = false,
   AppSettings settings = const AppSettings(loaded: true, apiKey: testKey),
 }) => [
   accountWalletBalanceProvider.overrideWithValue(null),
@@ -913,7 +916,7 @@ List<Override> _overrides({
   sessionsProvider.overrideWith(FakeSessions.new),
   currentSessionProvider.overrideWith(() => FixedSession(null)),
   chatProvider.overrideWith2((id) => FakeChatController(id, const ChatState(loading: false))),
-  agentBackendsProvider.overrideWith((ref) async => backends ?? _backends()),
+  agentBackendsProvider.overrideWith((ref) async => noAgents ? null : backends ?? _backends()),
   agentBackendChoiceProvider.overrideWith(() => _FixedChoice(backend)),
   agentChatProvider.overrideWith(() => _FakeAgentChat(chat ?? AgentChatView(backendId: backend ?? ''))),
   agentApiKeysProvider.overrideWith((ref, backend) async => _keysOf(backend)),
@@ -1119,6 +1122,47 @@ void main() {
 
       // 1. Agent 列表
       shot('1-agents', overrides: _overrides, route: AgentsPage.route);
+
+      // 1b. The same on a computer, whose agents have a host of their own
+      const installed = AgentHostInstalled(id: '2.0.0+12161200', hash: 'a');
+      void computer(String name, AgentHostView view, {bool down = false}) => shot(
+        '1-computer-$name',
+        overrides: () => [
+          ..._overrides(noAgents: down),
+          agentHostProvider.overrideWith2((host) => _FixedAgentHost(host, view)),
+        ],
+        route: AgentsPage.route,
+        act: down ? null : (tester) async {
+          await tester.drag(find.byType(Scrollable).last, const Offset(0, -3000));
+          await _settle(tester);
+        },
+      );
+      computer('off', const AgentHostView(supported: true), down: true);
+      computer('installing', const AgentHostView(supported: true, on: true, work: AgentHostWork.installing), down: true);
+      computer(
+        'old-node',
+        const AgentHostView(supported: true, on: true, error: AgentHostException(AgentHostFailure.oldNode, '18.19.1')),
+        down: true,
+      );
+      computer(
+        'failed',
+        const AgentHostView(
+          supported: true,
+          on: true,
+          installed: installed,
+          error: AgentHostException(AgentHostFailure.failed, 'the agent host did not start: Error: listen EACCES: permission denied 127.0.0.1:4100'),
+        ),
+        down: true,
+      );
+      computer(
+        'on',
+        const AgentHostView(
+          supported: true,
+          on: true,
+          installed: installed,
+          service: AgentHostService(build: 'a', autostartSupported: true, autostart: true),
+        ),
+      );
 
       // 2. An agent's settings
       shot(
@@ -1420,4 +1464,11 @@ class _Known extends KnownAgents {
     KnownAgent(id: 'codex', label: 'Codex', signInMissing: true),
     KnownAgent(id: 'acp:agy', label: 'Antigravity'),
   ];
+}
+
+class _FixedAgentHost extends AgentHostController {
+  _FixedAgentHost(super.host, this._view);
+  final AgentHostView _view;
+  @override
+  AgentHostView build() => _view;
 }

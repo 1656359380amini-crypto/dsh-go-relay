@@ -28,9 +28,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
+import '../../state/agent_host_state.dart';
 import '../../state/agent_install_state.dart';
 import '../../state/agent_live_state.dart';
 import '../../state/connection_state.dart';
+import '../../state/hosts_state.dart';
 import '../../state/model_channels_state.dart';
 import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
@@ -42,6 +44,7 @@ import '../providers/providers_page.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import 'agent_custom_page.dart';
+import 'agent_host_card.dart';
 import 'agent_live_card.dart';
 import 'agent_settings_page.dart';
 import 'model_channels_page.dart';
@@ -58,6 +61,16 @@ class AgentsPage extends ConsumerWidget {
     final connection = ref.watch(activeConnectionProvider).value;
     final snapshot = ref.watch(agentBackendsProvider);
     final backends = snapshot.value?.backends;
+    final host = ref.watch(activeHostProvider);
+    final hostView = ref.watch(agentHostProvider(host));
+    // A computer where agents are off, being set up, or could not be: the switch says it.
+    if (connection != null && hostView.supported && (!hostView.on && backends == null || hostView.service == null && hostView.on)) {
+      return AppPage.list(
+        title: l10n.agentsTitle,
+        subtitle: Text(connection.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        children: [AgentHostCard(host: host)],
+      );
+    }
     if (connection == null || backends == null) {
       return AppPage.list(
         title: l10n.agentsTitle,
@@ -180,6 +193,7 @@ class AgentsPage extends ConsumerWidget {
         ),
         FeatureNote(l10n.agentsNote),
         const AgentHostLimitsCard(),
+        if (hostView.on) AgentHostCard(host: host),
       ],
     );
   }

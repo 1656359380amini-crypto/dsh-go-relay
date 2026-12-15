@@ -2749,6 +2749,98 @@ class L10nZh extends L10n {
   String get agentCustomEntryHint => '加一个支持 ACP 的命令行 agent';
 
   @override
+  String get agentHostUse => '在这台电脑上运行 Agent';
+
+  @override
+  String get agentHostUseHint => 'Claude、Codex 等直接在电脑上工作，手机断开也会接着做';
+
+  @override
+  String get agentHostTitle => '电脑上的 Agent 服务';
+
+  @override
+  String get agentHostInstalling => '正在安装到电脑…';
+
+  @override
+  String get agentHostStarting => '正在启动…';
+
+  @override
+  String get agentHostStopping => '正在停止…';
+
+  @override
+  String get agentHostRemoving => '正在移除…';
+
+  @override
+  String agentHostRunning(String version) {
+    return '运行中 · $version';
+  }
+
+  @override
+  String get agentHostUpdating => '新版已装好，Agent 空闲时换上';
+
+  @override
+  String agentHostRolledBack(String version) {
+    return '新版没能启动，继续用 $version';
+  }
+
+  @override
+  String get agentHostAutostart => '开机自动启动';
+
+  @override
+  String get agentHostAutostartHint => '电脑重启后自己运行';
+
+  @override
+  String get agentHostAutostartLogin => '登录电脑后启动，退出登录时停止';
+
+  @override
+  String get agentHostAutostartUnsupported => '这台电脑不支持自动启动';
+
+  @override
+  String get agentHostAutoUpdate => '自动更新';
+
+  @override
+  String get agentHostAutoUpdateHint => '跟随 DSH Go，Agent 空闲时换上新版';
+
+  @override
+  String get agentHostRemove => '从电脑上移除';
+
+  @override
+  String get agentHostRemoveTitle => '从电脑上移除 Agent 服务？';
+
+  @override
+  String get agentHostRemoveBody => '正在运行的 Agent 会停止，程序和自动启动会删掉。对话记录、渠道和设置留在电脑上。';
+
+  @override
+  String get agentHostRemoveAction => '移除';
+
+  @override
+  String get agentHostStopTitle => '停止电脑上的 Agent？';
+
+  @override
+  String get agentHostStopBody => '有 Agent 还在工作，停止后这一轮不会做完。对话记录会留着。';
+
+  @override
+  String get agentHostStopAction => '停止';
+
+  @override
+  String get agentHostNoNode => '电脑上没找到 Node.js，装好 22 或更新的版本再试';
+
+  @override
+  String agentHostOldNode(String version) {
+    return '电脑上的 Node.js 是 $version，需要 22 或更新的版本';
+  }
+
+  @override
+  String get agentHostNoShell => '在电脑上运行不了命令';
+
+  @override
+  String get agentHostFailed => '没能在电脑上运行 Agent 服务';
+
+  @override
+  String agentHostChangeFailed(String reason) {
+    return '没能改：$reason';
+  }
+
+  @override
   String get agentInventoryGroup => '扩展与指令';
 
   @override

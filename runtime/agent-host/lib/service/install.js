@@ -2,9 +2,9 @@
 // by side under ~/.dsh-go/host, named by what is in them, and which one to run.
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { callHost, findHost } from '../instance.js';
@@ -69,6 +69,14 @@ export async function install({ id, dataRoot }) {
   // A copy that was cut short, and versions neither running nor next.
   const kept = new Set([hash, previous?.hash, running?.build]);
   for (const name of await readdir(versions)) if (!kept.has(name)) await rm(join(versions, name), { recursive: true, force: true }).catch(() => {});
+  // What the app sent to get here, and uploads that were cut short (app/lib/remote/ssh/agent_host_link.dart).
+  for (const name of await readdir(dirname(PROGRAM_ROOT))) {
+    if (!/^incoming-[0-9a-f]{1,8}(\.tgz)?$/.test(name)) continue;
+    const path = join(dirname(PROGRAM_ROOT), name);
+    // Another phone may be sending its own right now.
+    const own = name.replace('.tgz', '') === basename(PACKAGE);
+    if (own || Date.now() - (await stat(path)).mtimeMs > 3600_000) await rm(path, { recursive: true, force: true }).catch(() => {});
+  }
   return { id, hash };
 }
 

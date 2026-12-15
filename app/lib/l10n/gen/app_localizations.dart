@@ -5090,6 +5090,174 @@ abstract class L10n {
   /// **'加一个支持 ACP 的命令行 agent'**
   String get agentCustomEntryHint;
 
+  /// No description provided for @agentHostUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'在这台电脑上运行 Agent'**
+  String get agentHostUse;
+
+  /// No description provided for @agentHostUseHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Claude、Codex 等直接在电脑上工作，手机断开也会接着做'**
+  String get agentHostUseHint;
+
+  /// No description provided for @agentHostTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'电脑上的 Agent 服务'**
+  String get agentHostTitle;
+
+  /// No description provided for @agentHostInstalling.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在安装到电脑…'**
+  String get agentHostInstalling;
+
+  /// No description provided for @agentHostStarting.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在启动…'**
+  String get agentHostStarting;
+
+  /// No description provided for @agentHostStopping.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在停止…'**
+  String get agentHostStopping;
+
+  /// No description provided for @agentHostRemoving.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在移除…'**
+  String get agentHostRemoving;
+
+  /// No description provided for @agentHostRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行中 · {version}'**
+  String agentHostRunning(String version);
+
+  /// No description provided for @agentHostUpdating.
+  ///
+  /// In zh, this message translates to:
+  /// **'新版已装好，Agent 空闲时换上'**
+  String get agentHostUpdating;
+
+  /// No description provided for @agentHostRolledBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'新版没能启动，继续用 {version}'**
+  String agentHostRolledBack(String version);
+
+  /// No description provided for @agentHostAutostart.
+  ///
+  /// In zh, this message translates to:
+  /// **'开机自动启动'**
+  String get agentHostAutostart;
+
+  /// No description provided for @agentHostAutostartHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'电脑重启后自己运行'**
+  String get agentHostAutostartHint;
+
+  /// No description provided for @agentHostAutostartLogin.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录电脑后启动，退出登录时停止'**
+  String get agentHostAutostartLogin;
+
+  /// No description provided for @agentHostAutostartUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台电脑不支持自动启动'**
+  String get agentHostAutostartUnsupported;
+
+  /// No description provided for @agentHostAutoUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动更新'**
+  String get agentHostAutoUpdate;
+
+  /// No description provided for @agentHostAutoUpdateHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随 DSH Go，Agent 空闲时换上新版'**
+  String get agentHostAutoUpdateHint;
+
+  /// No description provided for @agentHostRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'从电脑上移除'**
+  String get agentHostRemove;
+
+  /// No description provided for @agentHostRemoveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'从电脑上移除 Agent 服务？'**
+  String get agentHostRemoveTitle;
+
+  /// No description provided for @agentHostRemoveBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在运行的 Agent 会停止，程序和自动启动会删掉。对话记录、渠道和设置留在电脑上。'**
+  String get agentHostRemoveBody;
+
+  /// No description provided for @agentHostRemoveAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除'**
+  String get agentHostRemoveAction;
+
+  /// No description provided for @agentHostStopTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止电脑上的 Agent？'**
+  String get agentHostStopTitle;
+
+  /// No description provided for @agentHostStopBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'有 Agent 还在工作，停止后这一轮不会做完。对话记录会留着。'**
+  String get agentHostStopBody;
+
+  /// No description provided for @agentHostStopAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止'**
+  String get agentHostStopAction;
+
+  /// No description provided for @agentHostNoNode.
+  ///
+  /// In zh, this message translates to:
+  /// **'电脑上没找到 Node.js，装好 22 或更新的版本再试'**
+  String get agentHostNoNode;
+
+  /// No description provided for @agentHostOldNode.
+  ///
+  /// In zh, this message translates to:
+  /// **'电脑上的 Node.js 是 {version}，需要 22 或更新的版本'**
+  String agentHostOldNode(String version);
+
+  /// No description provided for @agentHostNoShell.
+  ///
+  /// In zh, this message translates to:
+  /// **'在电脑上运行不了命令'**
+  String get agentHostNoShell;
+
+  /// No description provided for @agentHostFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能在电脑上运行 Agent 服务'**
+  String get agentHostFailed;
+
+  /// No description provided for @agentHostChangeFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能改：{reason}'**
+  String agentHostChangeFailed(String reason);
+
   /// No description provided for @agentInventoryGroup.
   ///
   /// In zh, this message translates to:
