@@ -89,7 +89,8 @@ function fixture(t, { sdk = true } = {}) {
   const pkg = join(bin, 'node_modules', '@earendil-works', 'pi-coding-agent');
   mkdirSync(join(pkg, 'dist', 'bundle'), { recursive: true });
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@earendil-works/pi-coding-agent', type: 'module', main: './dist/index.js' }));
-  writeFileSync(join(pkg, 'dist', 'bundle', 'cli.js'), '');
+  // npm marks a package's bin entry executable; the hub only takes a `pi` it may run.
+  writeFileSync(join(pkg, 'dist', 'bundle', 'cli.js'), '', { mode: 0o755 });
   if (sdk) writeFileSync(join(pkg, 'dist', 'index.js'), FAKE_SDK);
   if (process.platform === 'win32') writeFileSync(join(bin, 'pi.cmd'), '@exit /b 95\r\n');
   else symlinkSync(join(pkg, 'dist', 'bundle', 'cli.js'), join(bin, 'pi'));
