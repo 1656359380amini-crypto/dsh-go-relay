@@ -441,6 +441,39 @@ DSH 桥在 sessionController 可用时将回环端点的 `{url,token}` 以私有
 
 已有观察者沿用 `{op:'closed', key, reason:'closed'}` 通知，已有 `close {key}` 行为不变。该命令经现有 WS 与 Remote call 共用的命令入口执行，确认界面由调用方提供。
 
+## 外部 Agent 排队消息
+
+Claude 和 Codex 自己排队：回合进行中收到的 `followup` / `steer` 交给后端，后端用 `pending.changed` 事件（`{type:'pending.changed',items:[{id,text,placement}],claimed?,discarded?,dropped?}`，`items` 是整份替换的快照，`id` 是 `clientMessageId`）报告队列。ACP agent（agy、pi、自定义）一次只收一个 prompt，所以由 hub 替它排队，事件形状相同：
+
+- ACP 会话不空闲（或 hub 队列里还有消息）时收到的 `followup` / `steer` 由 hub 按到达顺序暂存（文字、`clientMessageId`、已暂存的图片），回执 `{accepted:true}`，并发一条 `pending.changed`，`items` 列出全部等待项，`placement` 一律是 `followup`（ACP 没有插话）。上限 20 条，超出回 `{accepted:false,dropped:true}`，不暂存。会话空闲且队列为空时，`steer` 也当下一回合发出。`turn` / `now` 不进队列，行为不变（回合中会被后端拒为 `busy`）。
+- 回合结束、会话空闲且没有未了结的取消时，hub 把最早的一条作为普通回合交给后端，其余继续等。它的 `user.message` 发布时同一批事件里紧挨在前面插入 `pending.changed {claimed:[id]}`（与 Claude 在输入开始时 claim 相同），App 的待发气泡据此落定。后端明确拒绝（`accepted:false,dropped:true`）报 `dropped:[id]`；调用抛错或拒绝未带 `dropped` 说明不了是否执行过，报 `discarded:[id]`。两种都不重试，接着发下一条。
+- 用户停止（`cancel` 的 `cause:'user'`，App 默认）保留队列：回执的 `stillQueued` 带上仍在等的 id，取消了结、回合结束后照常发出下一条——与 Claude/Codex 对 `user` 取消的处理一致。`cause:'interrupt'` 清空尚未发出的项，报 `discarded`（与 Codex 相同）。取消未了结期间队列不动。
+- `close` / `close-all` / 空闲回收 / hub 关闭直接丢弃队列，不再发事件（会话已不在，与 Codex 关闭时一致）；暂存图片随会话清理。agent 进程自己退出时，在 `closed` 之前发一条 `pending.changed {items:[],dropped:[...]}`：这些消息从未执行，客户端可保留重发。队列非空的会话不算空闲，不会被回收或在名额满时被挤掉。
+- `pending.changed` 和其他事件一样进日志，所以后挂上的、重连的客户端从快照里看到的队列与 Claude/Codex 相同。主机不提供撤回或编辑排队项的操作（原生后端也没有经本通道开放的此类操作）。
+
+`open` / `attach` / `capabilities` 的能力里 `queues: true` 表示回合中发送的输入会排队而不是被拒；本主机上所有后端都为 true。旧主机没有这个字段，客户端按 false 处理。
+
+## 外部 Agent 会话控制：目标、子代理、MCP、改名
+
+以下操作都只接受 live 会话的 `key`，后端会话没有对应能力时回 `unsupported`，参数不合规回 `bad-request`，都不重试。`capabilities`（以及 `open` / `attach` 快照）用布尔值标出哪些可用，客户端只在为 true 时显示对应控件；旧主机没有这些字段，按 false 处理。
+
+| op | 参数 | result | 能力标志 |
+|---|---|---|---|
+| `goal` | `{key,action:'set',objective,tokenBudget?}`；`{key,action:'pause'\|'resume'\|'clear'}` | `{}`；目标变化由后端的 `goal.change` 事件报告 | `goals`（Codex） |
+| `subagent-stop` | `{key,agentId}` | `{stopped:boolean}`；false 表示后端不认得这个 id | `subagents`（Claude、Codex） |
+| `subagent-history` | `{key,agentId,window?:{count,skipFromStart,sourceCursor?}}` | `{events,parentAgentId,uuids,hasOlder,skippedFromStart,sourceCursor?}` | `subagentHistory` |
+| `context` | `{key,detail?:'summary'\|'full'}` | `{used,max?,categories,sections?,files?,skills?,tools?}` | `context`（已有） |
+| `mcp-reconnect` | `{key,server}` | `{}` | `mcpReconnect`（Claude 按名重连；Codex 重载全部服务器） |
+| `mcp-toggle` | `{key,server,enabled:boolean}` | `{}` | `mcpToggle`（Claude） |
+| `rename` | `{key,title}` | `{}`；新标题由 `session.title` 事件报告 | `rename` |
+
+- `goal`：`objective` 去掉空白后不能为空，最长 64 KiB；`tokenBudget` 省略或为正整数。
+- `subagent-history`：不带 `window` 取最新一页；往前翻时把上一页的 `skippedFromStart`、`sourceCursor` 原样带回，`count` 是想要的条数（正整数）。Claude 按 `count` / `skipFromStart` 从磁盘记录切片，Codex 只认 `sourceCursor`。`events` 与实时子代理事件同一口径（带 `parentCallId`），图片换成描述并登记到该会话，可用图片路由读取。整页超过通道单帧上限回 `subagent-history-too-large`。
+- `context`：省略 `detail` 等于 `summary`，结果形状不变；`full` 时后端能分项的（Claude）多带 `sections:[{name,tokens}]`、`files:[{path,tokens}]`、`skills:[{name,tokens}]`、`tools:[{name,tokens,server?}]`，不能分项的照常只回摘要。
+- `rename`：`title` 去掉空白后不能为空，最长 1024 字符。
+
+能力里另有 `fork`、`rewind` 两个布尔值，只表示后端有此能力；主机还没有对应操作。
+
 ## 外部 Agent 会话费用
 
 `GET /dsh-go/v1/agent-backends` 的 `live` 列表、channel 的 `list.live`、`open` / `attach` 快照和 `events` 信封都携带 `cost`：没有收到费用报告时为 `null`，否则为公开 `CostReport` 的完整 `{amount,currency,source}`。`amount` 保留原值（含 0 和有限负值），`currency` 保留后端单位，不默认 USD；`source` 为 `backend` 或 `estimate`。客户端应整份替换报告，不把累计金额再次相加；旧主机省略该字段也表示未知。

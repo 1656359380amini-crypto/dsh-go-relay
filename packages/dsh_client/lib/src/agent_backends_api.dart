@@ -352,6 +352,15 @@ class AgentSessionCapabilities {
     this.tasks = false,
     this.account = false,
     this.login = false,
+    this.queues = false,
+    this.goals = false,
+    this.subagents = false,
+    this.subagentHistory = false,
+    this.mcpReconnect = false,
+    this.mcpToggle = false,
+    this.rename = false,
+    this.fork = false,
+    this.rewind = false,
   });
 
   factory AgentSessionCapabilities.fromJson(Object? json) {
@@ -376,6 +385,15 @@ class AgentSessionCapabilities {
       tasks: asBool(map['tasks']) ?? false,
       account: asBool(map['account']) ?? false,
       login: asBool(asMap(map['auth'])?['login']) ?? false,
+      queues: asBool(map['queues']) ?? false,
+      goals: asBool(map['goals']) ?? false,
+      subagents: asBool(map['subagents']) ?? false,
+      subagentHistory: asBool(map['subagentHistory']) ?? false,
+      mcpReconnect: asBool(map['mcpReconnect']) ?? false,
+      mcpToggle: asBool(map['mcpToggle']) ?? false,
+      rename: asBool(map['rename']) ?? false,
+      fork: asBool(map['fork']) ?? false,
+      rewind: asBool(map['rewind']) ?? false,
     );
   }
 
@@ -405,6 +423,30 @@ class AgentSessionCapabilities {
   /// The backend runs its own sign-in (`/login`); its prompts arrive as questions.
   final bool login;
 
+  /// Input sent while a turn runs waits for it (announced as `pending.changed`)
+  /// instead of being refused. False from a Host too old to say.
+  final bool queues;
+
+  /// A goal can be set, paused, resumed and cleared ([AgentChannel.setGoal]).
+  final bool goals;
+
+  /// One subagent can be stopped ([AgentChannel.stopSubagent]); with
+  /// [subagentHistory], its older transcript read ([AgentChannel.subagentHistory]).
+  final bool subagents;
+  final bool subagentHistory;
+
+  /// MCP servers can be reconnected ([AgentChannel.reconnectMcpServer]; Codex
+  /// reconnects them all) and turned on or off ([AgentChannel.setMcpServerEnabled]).
+  final bool mcpReconnect;
+  final bool mcpToggle;
+
+  /// The session can be renamed ([AgentChannel.rename]).
+  final bool rename;
+
+  /// The backend can fork or rewind the session; the Host has no op for either yet.
+  final bool fork;
+  final bool rewind;
+
   bool get canSwitchModel => models.isNotEmpty;
 
   /// [effort] null clears it (the backend's default); omitted keeps it.
@@ -430,21 +472,43 @@ class AgentSessionCapabilities {
     tasks: tasks,
     account: account,
     login: login,
+    queues: queues,
+    goals: goals,
+    subagents: subagents,
+    subagentHistory: subagentHistory,
+    mcpReconnect: mcpReconnect,
+    mcpToggle: mcpToggle,
+    rename: rename,
+    fork: fork,
+    rewind: rewind,
   );
 }
 
-/// How full the context is, by category when the backend can tell.
+/// How full the context is, by category when the backend can tell. The
+/// other lists come only with the full detail, from a backend that itemizes.
 class AgentContextUsage {
-  const AgentContextUsage({required this.used, this.max, this.categories = const []});
+  const AgentContextUsage({required this.used, this.max, this.categories = const [], this.sections = const [],
+    this.files = const [], this.skills = const [], this.tools = const []});
 
   factory AgentContextUsage.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
+    List<({String name, int tokens})> items(String name) => [
+      for (final c in asListOrEmpty(map[name]).map(asMapOrEmpty))
+        (name: asString(c['name']) ?? '', tokens: asInt(c['tokens']) ?? 0),
+    ];
     return AgentContextUsage(
       used: asInt(map['used']) ?? 0,
       max: asInt(map['max']),
-      categories: [
-        for (final c in asListOrEmpty(map['categories']).map(asMapOrEmpty))
-          (name: asString(c['name']) ?? '', tokens: asInt(c['tokens']) ?? 0),
+      categories: items('categories'),
+      sections: items('sections'),
+      files: [
+        for (final f in asListOrEmpty(map['files']).map(asMapOrEmpty))
+          (path: asString(f['path']) ?? '', tokens: asInt(f['tokens']) ?? 0),
+      ],
+      skills: items('skills'),
+      tools: [
+        for (final t in asListOrEmpty(map['tools']).map(asMapOrEmpty))
+          (name: asString(t['name']) ?? '', tokens: asInt(t['tokens']) ?? 0, server: asString(t['server'])),
       ],
     );
   }
@@ -452,6 +516,16 @@ class AgentContextUsage {
   final int used;
   final int? max;
   final List<({String name, int tokens})> categories;
+
+  /// System prompt sections.
+  final List<({String name, int tokens})> sections;
+
+  /// Instruction and memory files loaded for the folder.
+  final List<({String path, int tokens})> files;
+  final List<({String name, int tokens})> skills;
+
+  /// [server] names an MCP tool's server; null for the agent's own tools.
+  final List<({String name, int tokens, String? server})> tools;
 }
 
 /// An attached session: its identity, capabilities and the log so far.
@@ -698,8 +772,41 @@ class AgentChannel {
   Future<void> login(String key) =>
       request('auth', {'key': key, 'action': 'login'}, timeout: const Duration(minutes: 15));
 
-  Future<AgentContextUsage> contextUsage(String key) async =>
-      AgentContextUsage.fromJson(await request('context', {'key': key}));
+  /// [full]: every section, file, skill and tool too, where the backend itemizes them.
+  Future<AgentContextUsage> contextUsage(String key, {bool full = false}) async =>
+      AgentContextUsage.fromJson(await request('context', {'key': key, if (full) 'detail': 'full'}));
+
+  /// Sets or replaces the goal; the agent reports it back as goal events.
+  Future<void> setGoal(String key, String objective, {int? tokenBudget}) =>
+      request('goal', {'key': key, 'action': 'set', 'objective': objective, 'tokenBudget': ?tokenBudget});
+
+  Future<void> pauseGoal(String key) => request('goal', {'key': key, 'action': 'pause'});
+
+  Future<void> resumeGoal(String key) => request('goal', {'key': key, 'action': 'resume'});
+
+  Future<void> clearGoal(String key) => request('goal', {'key': key, 'action': 'clear'});
+
+  /// Whether the backend took the stop; false when it did not know [agentId].
+  Future<bool> stopSubagent(String key, String agentId) async =>
+      asBool(asMapOrEmpty(await request('subagent-stop', {'key': key, 'agentId': agentId}))['stopped']) ?? false;
+
+  /// The newest page of [agentId]'s own transcript, or with [before] the
+  /// [count] messages older than that page.
+  Future<AgentSubagentPage> subagentHistory(String key, String agentId, {AgentSubagentPage? before, int count = 400}) async =>
+      AgentSubagentPage.fromJson(await request('subagent-history', {
+        'key': key,
+        'agentId': agentId,
+        if (before != null)
+          'window': {'count': count, 'skipFromStart': before.skippedFromStart, 'sourceCursor': ?before.sourceCursor},
+      }));
+
+  Future<void> reconnectMcpServer(String key, String server) => request('mcp-reconnect', {'key': key, 'server': server});
+
+  Future<void> setMcpServerEnabled(String key, String server, {required bool enabled}) =>
+      request('mcp-toggle', {'key': key, 'server': server, 'enabled': enabled});
+
+  /// The new title comes back as a `session.title` event.
+  Future<void> rename(String key, String title) => request('rename', {'key': key, 'title': title});
 
   Future<void> stopTask(String key, String taskId) => request('task-stop', {'key': key, 'taskId': taskId});
 

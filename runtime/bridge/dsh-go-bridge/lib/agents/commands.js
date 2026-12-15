@@ -8,6 +8,8 @@ const MAX_MESSAGE = 4 * 1024 * 1024;
 const TARGET_KINDS = new Set(['create', 'resume']);
 const PLACEMENTS = new Set(['turn', 'steer', 'followup', 'now']);
 const DECISIONS = new Set(['allow-once', 'allow-always', 'reject']);
+const GOAL_ACTIONS = new Set(['set', 'pause', 'resume', 'clear']);
+const CONTEXT_DETAILS = new Set(['summary', 'full']);
 export const agentString = (value, max = 4096) => (typeof value === 'string' && value.length <= max ? value : undefined);
 const str = agentString;
 const bad = message => new AgentError('bad-request', message);
@@ -35,6 +37,35 @@ function taskIdOf(message) {
   const taskId = str(message.taskId, 512);
   if (!taskId) throw bad('taskId is required');
   return taskId;
+}
+
+function agentIdOf(message) {
+  const agentId = str(message.agentId, 512);
+  if (!agentId) throw bad('agentId is required');
+  return agentId;
+}
+
+function serverOf(message) {
+  const server = str(message.server, 512);
+  if (!server) throw bad('server is required');
+  return server;
+}
+
+/** An older page: `count` messages before `skipFromStart`, or the backend's own `sourceCursor` (Codex). */
+function windowOf(raw) {
+  if (raw === undefined) return undefined;
+  const { count, skipFromStart, sourceCursor } = raw ?? {};
+  if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(skipFromStart) || skipFromStart < 0) {
+    throw bad('window needs a positive integer count and a non-negative integer skipFromStart');
+  }
+  if (sourceCursor !== undefined && !str(sourceCursor)) throw bad('window.sourceCursor must be a string');
+  return { count, skipFromStart, ...(sourceCursor === undefined ? {} : { sourceCursor }) };
+}
+
+/** A reply the channel cannot carry fails here instead of breaking the frame. */
+function fitting(message, result, code, what) {
+  if (Buffer.byteLength(JSON.stringify({ id: message.id, ok: true, result })) > MAX_MESSAGE) throw new AgentError(code, `${what} exceeds the channel message limit`);
+  return result;
 }
 
 function cancelTargetOf(raw) {
@@ -172,11 +203,7 @@ export function createAgentCommands(hub, {
       return hub.capabilities(str(message.key, 1024) ?? '');
     },
     handoff(message) {
-      const packet = hub.handoff(str(message.key, 1024) ?? '');
-      if (Buffer.byteLength(JSON.stringify({ id: message.id, ok: true, result: packet })) > MAX_MESSAGE) {
-        throw new AgentError('handoff-too-large', 'handoff exceeds the channel message limit');
-      }
-      return packet;
+      return fitting(message, hub.handoff(str(message.key, 1024) ?? ''), 'handoff-too-large', 'handoff');
     },
     async submit(message) {
       const text = str(message.input?.text, 1024 * 1024);
@@ -229,7 +256,43 @@ export function createAgentCommands(hub, {
       return {};
     },
     async context(message) {
-      return hub.contextUsage(str(message.key, 1024) ?? '');
+      if (message.detail !== undefined && !CONTEXT_DETAILS.has(message.detail)) throw bad('detail must be summary or full');
+      return hub.contextUsage(str(message.key, 1024) ?? '', message.detail);
+    },
+    async goal(message) {
+      if (!GOAL_ACTIONS.has(message.action)) throw bad('action must be set, pause, resume or clear');
+      if (message.action !== 'set') {
+        await hub.goal(str(message.key, 1024) ?? '', message.action);
+        return {};
+      }
+      const objective = str(message.objective, 64 * 1024);
+      if (!objective?.trim()) throw bad('objective is required');
+      const { tokenBudget } = message;
+      if (tokenBudget !== undefined && !(Number.isSafeInteger(tokenBudget) && tokenBudget > 0)) throw bad('tokenBudget must be a positive integer');
+      await hub.goal(str(message.key, 1024) ?? '', 'set', objective, tokenBudget);
+      return {};
+    },
+    async 'subagent-stop'(message) {
+      return { stopped: await hub.stopSubagent(str(message.key, 1024) ?? '', agentIdOf(message)) };
+    },
+    async 'subagent-history'(message) {
+      const page = await hub.subagentHistory(str(message.key, 1024) ?? '', agentIdOf(message), windowOf(message.window));
+      return fitting(message, page, 'subagent-history-too-large', 'subagent history page');
+    },
+    async 'mcp-reconnect'(message) {
+      await hub.reconnectMcp(str(message.key, 1024) ?? '', serverOf(message));
+      return {};
+    },
+    async 'mcp-toggle'(message) {
+      if (typeof message.enabled !== 'boolean') throw bad('enabled must be true or false');
+      await hub.toggleMcp(str(message.key, 1024) ?? '', serverOf(message), message.enabled);
+      return {};
+    },
+    async rename(message) {
+      const title = str(message.title, 1024);
+      if (!title?.trim()) throw bad('title is required');
+      await hub.rename(str(message.key, 1024) ?? '', title);
+      return {};
     },
     async 'task-stop'(message) {
       return { stopped: await hub.stopTask(str(message.key, 1024) ?? '', taskIdOf(message)) };

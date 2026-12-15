@@ -22,6 +22,10 @@
 // refused. Turns are tracked by the backend's turn number, so a number started
 // again while still open is ambiguous: no later end can prove which one ended,
 // and a cancellation of it stays fenced until the session is closed.
+//
+// Claude and Codex queue input sent while a turn runs; an ACP agent takes one
+// prompt at a time, so the hub keeps that queue for it (#hold, #drain) and
+// announces it with the same `pending.changed` events the native queues emit.
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { bundledClaude, useInstalledClaudeSdk } from './claude-sdk.js';
@@ -47,9 +51,13 @@ const DETECT_TIMEOUT_MS = 20_000;
 const PHONE_ACP_DETECT_TIMEOUT_MS = 45_000;
 const MAX_LOG = 20_000;
 const MAX_IMAGES = 200;
+// Messages an ACP session holds for after its turn; more than this is not a queue anyone reads.
+const MAX_QUEUED = 20;
 const IMAGE_EVENTS = new Set(['user.message', 'assistant.message', 'tool.result']);
 // Capabilities the App only needs to know exist.
-const FLAGS = ['permissions', 'questions', 'compact', 'init', 'context', 'tasks', 'account', 'fork', 'rewind'];
+const FLAGS = ['permissions', 'questions', 'compact', 'init', 'context', 'tasks', 'account', 'fork', 'rewind', 'goals', 'subagents', 'rename'];
+// Optional methods of a capability, each its own flag: a session may have one without the other.
+const METHODS = { subagentHistory: ['subagents', 'history'], mcpReconnect: ['mcp', 'reconnect'], mcpToggle: ['mcp', 'toggle'] };
 
 const withTimeout = (promise, ms, fallback) => {
   let timer;
@@ -465,6 +473,7 @@ export class AgentHub {
       key, backendId, session, log: [], images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(),
       instructionPaths: new Set(),
+      queue: [], // ACP only: inputs waiting for the turn to end, oldest first ({input, staged, sent})
       model: null, title: null,
       instanceId: randomUUID(), turnToken: 0, activeTurn: null, openTurns: new Map(), cancellation: undefined,
     };
@@ -528,6 +537,9 @@ export class AgentHub {
     const { capabilities } = this.#require(key).session;
     return {
       ...Object.fromEntries(FLAGS.map(name => [name, capabilities[name] !== undefined])),
+      ...Object.fromEntries(Object.entries(METHODS).map(([flag, [name, method]]) => [flag, typeof capabilities[name]?.[method] === 'function'])),
+      // Input sent while a turn runs waits for it: Claude and Codex queue it themselves, ACP in this hub.
+      queues: true,
       images: imageLimits(capabilities.images?.limits),
       models: capabilities.models === undefined ? null : {
         current: capabilities.models.current().model,
@@ -608,6 +620,21 @@ export class AgentHub {
     }
     if (this.#live.get(live.key) !== live) return refuse('this session is no longer running on the host', staged);
     if (live.cancellation) return refuse('a cancellation is still unsettled for this session', staged);
+    if (kindOf(live.backendId) === 'acp' && (placement === 'followup' || placement === 'steer')) {
+      if (live.queue.length > 0 || live.session.status !== 'idle') {
+        if (live.queue.length >= MAX_QUEUED) return refuse('too many messages are already waiting for this turn', staged);
+        live.queue.push({ input, staged, sent: false });
+        this.#publish(live, [this.#pending(live)]);
+        return { accepted: true };
+      }
+      // ACP has no steering: with no turn left to join, it is the next turn.
+      placement = 'followup';
+    }
+    return this.#send(live, input, staged, placement);
+  }
+
+  /** Hand one input to the backend; a definite refusal frees its staged images. */
+  async #send(live, input, staged, placement) {
     if (staged) live.inputImages.set(input.clientMessageId, staged.refs);
     const result = await live.session.submit({ text: input.text, clientMessageId: input.clientMessageId,
       ...(staged ? { images: staged.refs } : {}) }, placement);
@@ -621,6 +648,42 @@ export class AgentHub {
       await staged.release();
     }
     return result;
+  }
+
+  /** The queue as the native backends announce theirs: what still waits, and what just left it. */
+  #pending(live, change = {}) {
+    return { type: 'pending.changed', items: live.queue.map(({ input }) => ({ id: input.clientMessageId, text: input.text, placement: 'followup' })), ...change };
+  }
+
+  /** Once the session is idle and no cancellation is unsettled, the oldest waiting input runs as a turn. */
+  #drain(live) {
+    const next = live.queue[0];
+    if (next === undefined || next.sent || live.cancellation || live.session.status !== 'idle' || this.#live.get(live.key) !== live) return;
+    next.sent = true;
+    const id = next.input.clientMessageId;
+    // It stays queued until its user.message is published (#receive claims it).
+    const leave = change => {
+      const index = live.queue.indexOf(next);
+      if (index === -1) return;
+      live.queue.splice(index, 1);
+      this.#publish(live, [this.#pending(live, change)]);
+    };
+    // Like the native queues: a refusal proves it never ran, so the client keeps
+    // it (dropped); an unknown delivery is not held for sending again (discarded).
+    this.#send(live, next.input, next.staged, 'turn').then(
+      result => { if (!result.accepted) leave({ dropped: [id] }); },
+      () => leave({ discarded: [id] }),
+    ).finally(() => this.#drain(live));
+  }
+
+  /** An interrupt drops the queue with the turn (Codex does the same); one already sent is the backend's now. */
+  #discardQueue(live) {
+    const discarded = live.queue.filter(item => !item.sent);
+    if (discarded.length === 0) return;
+    live.queue = live.queue.filter(item => item.sent);
+    // A failed removal leaves the files to the session's own cleanup at close.
+    for (const { staged } of discarded) staged?.release().catch(() => {});
+    this.#publish(live, [this.#pending(live, { discarded: discarded.map(({ input }) => input.clientMessageId) })]);
   }
 
   /** Structured facts from the retained log for another backend (docs/design/bridge-contract.md). */
@@ -639,6 +702,7 @@ export class AgentHub {
       throw new AgentError('cancel-target-required', 'cancel needs the instanceId and turnToken of the turn it stops');
     }
     const current = this.#targets(live, target);
+    if (cause === 'interrupt') this.#discardQueue(live);
     if (current && live.cancellation) {
       const previous = live.cancellation;
       if (previous.target.turnToken !== target.turnToken) throw new AgentError('cancel-pending', 'a previous cancellation is still unsettled');
@@ -660,7 +724,9 @@ export class AgentHub {
       if (!this.#targets(live, record.target)) return this.#finishCancel(live, record, { outcome: 'skipped', reason: 'target-no-longer-active' });
       const receipt = await live.session.cancel(cause).catch(() => (
         { outcome: 'unknown', error: { code: 'cancel-result-unknown', message: 'the backend did not return a cancellation receipt' } }));
-      return this.#finishCancel(live, record, receipt);
+      // A user stop keeps what waits in the hub's queue: it runs next, as Claude and Codex run theirs.
+      const waiting = live.queue.filter(item => !item.sent).map(({ input }) => input.clientMessageId);
+      return this.#finishCancel(live, record, waiting.length === 0 ? receipt : { ...receipt, stillQueued: [...(receipt.stillQueued ?? []), ...waiting] });
     });
     live.cancellation = record;
     this.#publish(live, [request]);
@@ -697,8 +763,40 @@ export class AgentHub {
     await this.#capability(key, 'init', 'cannot initialize project instructions').run();
   }
 
-  async contextUsage(key) {
-    return this.#capability(key, 'context', 'does not report context usage').usage('summary');
+  /** `full` adds what the summary leaves out (Claude: prompt sections, files, skills, tools). */
+  async contextUsage(key, detail = 'summary') {
+    return this.#capability(key, 'context', 'does not report context usage').usage(detail);
+  }
+
+  /** `set` (with an objective and optional token budget), `pause`, `resume` or `clear`; the goal comes back as goal events. */
+  async goal(key, action, objective, tokenBudget) {
+    const goals = this.#capability(key, 'goals', 'has no goal');
+    if (action === 'set') await goals.set(objective, tokenBudget === undefined ? undefined : { tokenBudget });
+    else await goals[action]();
+  }
+
+  async stopSubagent(key, agentId) {
+    return this.#capability(key, 'subagents', 'has no subagents').interrupt(agentId);
+  }
+
+  /** A page of one subagent's own transcript (the newest without a window); its images join the session's. */
+  async subagentHistory(key, agentId, window) {
+    const live = this.#require(key);
+    const page = await this.#method(key, 'subagents', 'history', 'cannot read a subagent transcript').history(agentId, window);
+    return { ...page, events: page.events.map(event => this.#relay(live, event)) };
+  }
+
+  async reconnectMcp(key, server) {
+    await this.#method(key, 'mcp', 'reconnect', 'cannot reconnect MCP servers').reconnect(server);
+  }
+
+  async toggleMcp(key, server, enabled) {
+    await this.#method(key, 'mcp', 'toggle', 'cannot turn MCP servers on or off').toggle(server, enabled);
+  }
+
+  /** The new title comes back as a session.title event. */
+  async rename(key, title) {
+    await this.#capability(key, 'rename', 'cannot be renamed').rename(title);
   }
 
   async stopTask(key, taskId) {
@@ -820,7 +918,20 @@ export class AgentHub {
     this.#updateTurns(live, batch);
     this.#updateMetadata(live, batch);
     live.cost.accept(batch);
+    const sent = live.queue[0]?.sent ? live.queue[0].input.clientMessageId : undefined;
+    if (sent !== undefined && batch.some(event => event.type === 'user.message' && event.id === sent)) {
+      // Claimed as its user row appears, as Claude claims an input when it starts.
+      live.queue.shift();
+      batch = batch.flatMap(event => (event.type === 'user.message' && event.id === sent ? [this.#pending(live, { claimed: [sent] }), event] : [event]));
+    }
+    if (live.session.status === 'disposed' && live.queue.length > 0) {
+      // The agent is gone: nothing waiting ever ran, so the client keeps it.
+      const dropped = live.queue.map(({ input }) => input.clientMessageId);
+      live.queue = [];
+      batch = [...batch, this.#pending(live, { dropped })];
+    }
     this.#publish(live, batch);
+    this.#drain(live);
     if (live.session.status === 'disposed' && this.#live.get(live.key) === live) {
       this.#live.delete(live.key);
       void this.#retire(live, false);
@@ -906,6 +1017,7 @@ export class AgentHub {
     const settled = result.outcome === 'skipped' || (result.outcome === 'confirmed' && record.ended && !record.turnState?.ambiguous);
     if (live.cancellation === record && settled) live.cancellation = undefined;
     this.#publish(live, [{ ...result, type: 'turn.cancel.receipt', time: Date.now() }]);
+    this.#drain(live);
     return result;
   }
 
@@ -941,8 +1053,15 @@ export class AgentHub {
     return capability;
   }
 
+  #method(key, name, method, lacks) {
+    const capability = this.#require(key).session.capabilities[name];
+    if (typeof capability?.[method] !== 'function') throw new AgentError('unsupported', `this session ${lacks}`);
+    return capability;
+  }
+
   #idle(live) {
-    return live.clients.size === 0 && (live.session.status === 'idle' || live.session.status === 'disposed');
+    // Input still waiting in the hub's queue is work to do, not an idle session.
+    return live.clients.size === 0 && live.queue.length === 0 && (live.session.status === 'idle' || live.session.status === 'disposed');
   }
 
   #reap() {
