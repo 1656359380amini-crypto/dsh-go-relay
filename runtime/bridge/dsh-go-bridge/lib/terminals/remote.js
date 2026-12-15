@@ -129,14 +129,13 @@ export function createHostTerminalRemote(ctx, { getManager, available }) {
       const invocation = owner(this.ctx, signal);
       attachmentIdentity(id, attachmentId);
       const manager = getManager(), limits = manager.configuration;
-      if (!limits) throw unavailable();
       return stream(async function* (lifetime, control) {
         lifetime.throwIfAborted();
         const key = `${id}/${attachmentId}`;
         if (attachments.has(key)) throw badRequest('Terminal attachment identity is already following');
         const entry = {
           queue: inputQueue(), control, limits,
-          sequence: 0, acknowledged: 0, bytes: 0, pending: new Map(), writable: false, running: true,
+          sequence: 0, bytes: 0, pending: new Map(), writable: false, running: true,
         };
         const close = () => {
           void entry.queue.return();
@@ -151,8 +150,6 @@ export function createHostTerminalRemote(ctx, { getManager, available }) {
             if (lifetime.aborted) break;
             if (frame.type === 'ack') {
               const pending = entry.pending.get(frame.sequence);
-              if (!pending || frame.sequence !== entry.acknowledged + 1) throw unavailable();
-              entry.acknowledged = frame.sequence;
               entry.pending.delete(frame.sequence); entry.bytes -= pending.bytes;
               if (frame.refusal) { entry.writable = false; pending.reject(refused(frame.refusal)); }
               else pending.resolve();

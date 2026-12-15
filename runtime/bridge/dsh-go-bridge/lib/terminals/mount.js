@@ -13,9 +13,7 @@ function configuration(ctx) {
     const fiber = entry.fiber?.ctx.fiber;
     if (fiber?.state !== 2) continue;
     for (const provision of fiber.provisions) {
-      if (provision.name !== 'terminalController' || raw(provision.value) !== controller) continue;
-      const value = fiber.effectiveConfig;
-      if (Number.isSafeInteger(value?.maxTerminals) && value.maxTerminals > 0) return value;
+      if (provision.name === 'terminalController' && raw(provision.value) === controller) return fiber.effectiveConfig;
     }
   }
 }
@@ -24,7 +22,7 @@ export function mountHostTerminals(ctx) {
   const closedIds = new Set();
   let current, previous, engine, disposed = false;
   const onError = error => ctx.logger.error('Host terminal operation failed', error);
-  const available = () => !disposed && current?.active === true && configuration(current.ctx) !== undefined;
+  const available = () => current !== undefined && configuration(current.ctx) !== undefined;
   const getManager = () => {
     if (!available()) throw Object.assign(new Error('Host terminals are unavailable'), {
       code: 'terminal/unavailable', details: {}, isDSHRemoteError: true,
