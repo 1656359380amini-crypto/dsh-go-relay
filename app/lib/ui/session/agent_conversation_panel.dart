@@ -75,6 +75,7 @@ import '../shell/drawer/drawer_destination.dart';
 import '../shell/page_frame.dart' show GlassIconButton;
 import '../shell/quick_panel.dart' show DrawerDestinationLook;
 import '../terminal/terminal_open.dart';
+import '../workspace/text_prompt.dart' show showTextPrompt;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agent_account_card.dart';
@@ -456,15 +457,26 @@ class _Overview extends StatelessWidget {
 }
 
 /// The conversation's title and how far it has come; a new chat says where it runs.
-class _Title extends StatelessWidget {
+class _Title extends ConsumerWidget {
   const _Title({required this.view, required this.label, required this.started});
 
   final AgentChatView view;
   final String label;
   final bool started;
 
+  Future<void> _rename(BuildContext context, WidgetRef ref) async {
+    final controller = ref.read(agentChatProvider.notifier);
+    final title = await showTextPrompt(
+      context,
+      title: context.l10n.commonRename,
+      initial: view.title?.trim() ?? '',
+      maxLength: 80,
+    );
+    if (title != null && title.trim().isNotEmpty) await controller.renameSession(title.trim());
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final turns = view.turns;
@@ -476,26 +488,30 @@ class _Title extends StatelessWidget {
         : view.running
         ? l10n.hubSessionTurnsRunning(turns.length)
         : l10n.hubSessionTurns(turns.length);
-    // The insets of DSH's title, which is a key to rename it; this one is not.
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title.isEmpty ? l10n.commonNewChat : title,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            line,
-            maxLines: started ? 1 : 3,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
-          ),
-        ],
+    // DSH's title is a key to rename it; so is this one where the agent takes a name.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: view.capabilities.rename ? () => unawaited(_rename(context, ref)) : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 4, 24, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title.isEmpty ? l10n.commonNewChat : title,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              line,
+              maxLines: started ? 1 : 3,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
+            ),
+          ],
+        ),
       ),
     );
   }

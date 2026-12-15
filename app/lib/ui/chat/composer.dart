@@ -68,6 +68,7 @@ class Composer extends StatefulWidget {
     this.placeholder,
     this.waiting = false,
     this.waitHint,
+    this.runningHint,
     this.modeLabel,
     this.onContentInserted,
     this.maxLines = 6,
@@ -138,6 +139,10 @@ class Composer extends StatefulWidget {
   /// What the placeholder says while [waiting] (「等你回答」); null keeps the
   /// plain one.
   final String? waitHint;
+
+  /// What the placeholder says while a turn runs; null: the message can be
+  /// told to it (「可直接插话」).
+  final String? runningHint;
 
   /// Persistent send intent, separate from the placeholder that typing hides.
   final String? modeLabel;
@@ -552,7 +557,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                     ? l10n.stateChatSynchronizing
                     : widget.waitHint ??
                           (widget.running && !waiting
-                              ? l10n.chatGeneratingSteerHint
+                              ? widget.runningHint ?? l10n.chatGeneratingSteerHint
                               : widget.placeholder ?? themeHint ?? l10n.chatComposerHint),
             };
             final leading = dictating

@@ -4292,6 +4292,78 @@ abstract class L10n {
   /// **'已过期'**
   String get agentRelayExpired;
 
+  /// No description provided for @agentGoalPause.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂停'**
+  String get agentGoalPause;
+
+  /// No description provided for @agentLaneEarlier.
+  ///
+  /// In zh, this message translates to:
+  /// **'更早的内容'**
+  String get agentLaneEarlier;
+
+  /// No description provided for @agentMcpReconnect.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新连接'**
+  String get agentMcpReconnect;
+
+  /// No description provided for @agentMcpEnable.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用'**
+  String get agentMcpEnable;
+
+  /// No description provided for @agentMcpDisable.
+  ///
+  /// In zh, this message translates to:
+  /// **'停用'**
+  String get agentMcpDisable;
+
+  /// No description provided for @agentMcpActionFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能完成：{reason}'**
+  String agentMcpActionFailed(String reason);
+
+  /// No description provided for @agentContextTools.
+  ///
+  /// In zh, this message translates to:
+  /// **'工具'**
+  String get agentContextTools;
+
+  /// No description provided for @agentContextDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'看明细'**
+  String get agentContextDetail;
+
+  /// No description provided for @agentContextMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'另外 {count} 项'**
+  String agentContextMore(int count);
+
+  /// No description provided for @agentRunningHintQueue.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成中 · 发送后排队'**
+  String get agentRunningHintQueue;
+
+  /// No description provided for @agentRunningHintInterrupt.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成中 · 发送会打断它'**
+  String get agentRunningHintInterrupt;
+
+  /// No description provided for @agentRunningHintBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成中 · 长按发送可打断'**
+  String get agentRunningHintBusy;
+
   /// No description provided for @agentPlanReviewTitle.
   ///
   /// In zh, this message translates to:
@@ -19475,6 +19547,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'AI 工作时发送'**
   String get engineGeneralBusySend;
+
+  /// No description provided for @engineGeneralBusySendHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Agent 对话也按这项'**
+  String get engineGeneralBusySendHint;
 
   /// No description provided for @engineGeneralQueueSend.
   ///

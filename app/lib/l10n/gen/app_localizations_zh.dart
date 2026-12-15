@@ -2304,6 +2304,46 @@ class L10nZh extends L10n {
   String get agentRelayExpired => '已过期';
 
   @override
+  String get agentGoalPause => '暂停';
+
+  @override
+  String get agentLaneEarlier => '更早的内容';
+
+  @override
+  String get agentMcpReconnect => '重新连接';
+
+  @override
+  String get agentMcpEnable => '启用';
+
+  @override
+  String get agentMcpDisable => '停用';
+
+  @override
+  String agentMcpActionFailed(String reason) {
+    return '没能完成：$reason';
+  }
+
+  @override
+  String get agentContextTools => '工具';
+
+  @override
+  String get agentContextDetail => '看明细';
+
+  @override
+  String agentContextMore(int count) {
+    return '另外 $count 项';
+  }
+
+  @override
+  String get agentRunningHintQueue => '生成中 · 发送后排队';
+
+  @override
+  String get agentRunningHintInterrupt => '生成中 · 发送会打断它';
+
+  @override
+  String get agentRunningHintBusy => '生成中 · 长按发送可打断';
+
+  @override
   String get agentPlanReviewTitle => '计划待确认';
 
   @override
@@ -10492,6 +10532,9 @@ class L10nZh extends L10n {
 
   @override
   String get engineGeneralBusySend => 'AI 工作时发送';
+
+  @override
+  String get engineGeneralBusySendHint => 'Agent 对话也按这项';
 
   @override
   String get engineGeneralQueueSend => '排队发送';

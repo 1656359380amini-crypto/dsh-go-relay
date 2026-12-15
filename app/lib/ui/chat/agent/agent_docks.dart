@@ -22,12 +22,14 @@ import '../../common/smooth_size.dart';
 import '../../common/status_chip.dart' show AnimatedStatusDot;
 import '../../common/status_dot.dart';
 import '../../features/feature_format.dart' show formatWhen;
+import '../../providers/provider_widgets.dart' show FormSmallButton;
 import '../../settings/settings_widgets.dart' show settingsTitleStyle;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../dock/dock_pill.dart';
 import '../dock/dock_stack.dart';
 import '../dock/goal_bar.dart' show goalHeadline;
+import '../dock/goal_sheet.dart' show showGoalEditor;
 import '../dock/todo_bar.dart';
 import '../render/ansi_text.dart' show AnsiText;
 import '../run_info.dart' show formatClock, formatSpan;
@@ -95,7 +97,7 @@ class AgentDocks extends ConsumerWidget {
         ),
         DockSlot(
           key: const ValueKey('agent-goal'),
-          child: goal == null ? null : _GoalStrip(goal: goal),
+          child: goal == null ? null : _GoalStrip(goal: goal, controls: view.capabilities.goals),
         ),
         DockSlot(
           key: const ValueKey('agent-tasks'),
@@ -162,21 +164,37 @@ class _Fade extends StatelessWidget {
 /// 「⚑ 目标 把登录迁到新接口… 受阻 ˄」, Codex's goal in DSH's goal bar look; the
 /// state word, or the token budget as a thin bar while it runs. Blocked, the
 /// line says why. A tap unfolds the whole objective, the reason and the budget.
-class _GoalStrip extends StatefulWidget {
-  const _GoalStrip({required this.goal});
+/// The goal editor, filled with the one in force; saving sets it.
+Future<void> editAgentGoal(BuildContext context, WidgetRef ref) async {
+  final controller = ref.read(agentChatProvider.notifier);
+  final current = ref.read(agentChatProvider).transcript.goal;
+  final text = await showGoalEditor(context, initial: current?.phase == 'complete' ? '' : current?.objective ?? '');
+  if (text != null && text.trim().isNotEmpty) await controller.setGoal(text.trim());
+}
+
+class _GoalStrip extends ConsumerStatefulWidget {
+  const _GoalStrip({required this.goal, required this.controls});
 
   final AgentGoal goal;
 
+  /// The agent lets the person set, pause and clear it.
+  final bool controls;
+
   @override
-  State<_GoalStrip> createState() => _GoalStripState();
+  ConsumerState<_GoalStrip> createState() => _GoalStripState();
 }
 
-class _GoalStripState extends State<_GoalStrip> {
+class _GoalStripState extends ConsumerState<_GoalStrip> {
   var _open = false;
 
   void _toggle() {
     Feel.tick();
     setState(() => _open = !_open);
+  }
+
+  void _tell(Future<void> Function(AgentChatController controller) action) {
+    Feel.tick();
+    unawaited(action(ref.read(agentChatProvider.notifier)));
   }
 
   @override
@@ -286,6 +304,24 @@ class _GoalStripState extends State<_GoalStrip> {
                       const SizedBox(height: 6),
                       Text(meta.join(' · '), style: AppType.tabular(small.copyWith(color: dsh.textTertiary))),
                     ],
+                    if (widget.controls)
+                      Transform.translate(
+                        // The buttons' own inset lines up with the text above.
+                        offset: const Offset(-8, 0),
+                        child: Wrap(
+                          children: [
+                            FormSmallButton(
+                              label: l10n.commonEdit,
+                              onPressed: () => unawaited(editAgentGoal(context, ref)),
+                            ),
+                            if (goal.phase == 'paused' || goal.phase == 'blocked')
+                              FormSmallButton(label: l10n.commonContinue, onPressed: () => _tell((c) => c.resumeGoal()))
+                            else if (goal.phase != 'complete')
+                              FormSmallButton(label: l10n.agentGoalPause, onPressed: () => _tell((c) => c.pauseGoal())),
+                            FormSmallButton(label: l10n.commonClear, onPressed: () => _tell((c) => c.clearGoal())),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),

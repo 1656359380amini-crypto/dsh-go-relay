@@ -464,6 +464,10 @@ AgentSessionCapabilities _claudeCaps({String mode = 'default'}) => AgentSessionC
     {'name': 'mcp', 'description': 'Manage MCP servers'},
   ],
   'compact': true,
+  'goals': true,
+  'subagents': true,
+  'rename': true,
+  'queues': true,
   'init': true,
   'context': true,
   'tasks': true,
@@ -720,6 +724,35 @@ List<Map<String, Object?>> _teamEvents() {
 
 AgentChatView _team() => _sessionView(_teamEvents(), mode: 'bypassPermissions');
 
+const _goal = <String, Object?>{
+  'type': 'goal.change',
+  'operation': 'create',
+  'goal': {
+    'objective': '登录相关测试全部通过，并补上重复提交的回归用例',
+    'phase': 'active',
+    'budget': {'tokensUsed': 48000, 'tokenBudget': 200000},
+  },
+};
+
+/// One message waiting for the turn and one that did not go out.
+AgentChatView _queue() => _sessionView([
+  ..._runningEvents(),
+  {
+    'type': 'pending.changed',
+    'items': [
+      {'id': 'q1', 'text': '顺便看一下注册页', 'placement': 'followup'},
+      {'id': 'q2', 'text': '跑完后提交', 'placement': 'followup'},
+    ],
+  },
+  {
+    'type': 'pending.changed',
+    'items': [
+      {'id': 'q2', 'text': '跑完后提交', 'placement': 'followup'},
+    ],
+    'dropped': ['q1'],
+  },
+], mode: 'bypassPermissions');
+
 /// Serves a fixed [AgentChatView]; nothing reaches a Host.
 class _FakeAgentChat extends AgentChatController {
   _FakeAgentChat(this.view);
@@ -760,6 +793,18 @@ class _FakeAgentChat extends AgentChatController {
             {'name': 'Memory files', 'tokens': 1900},
             {'name': 'Messages', 'tokens': 42200},
             {'name': 'Free space', 'tokens': 131800},
+          ],
+          'files': [
+            {'path': '/root/workspace/dsh-app/CLAUDE.md', 'tokens': 1400},
+            {'path': '/root/.claude/CLAUDE.md', 'tokens': 500},
+          ],
+          'skills': [
+            {'name': 'code-review', 'tokens': 320},
+          ],
+          'tools': [
+            {'name': 'Bash', 'tokens': 5200},
+            {'name': 'Edit', 'tokens': 2100},
+            {'name': 'create_issue', 'tokens': 900, 'server': 'github'},
           ],
         });
 
@@ -1256,6 +1301,27 @@ void main() {
         overrides: () => _overrides(chat: _running()),
         home: _agentChat,
         act: (tester) async => openAgentDetail(_chatContext(tester), pane: AgentConversationPanel.progress),
+      );
+      shot(
+        '8-detail-team-usage-open',
+        overrides: () => _overrides(chat: _team()),
+        home: _agentChat,
+        act: (tester) async {
+          openAgentDetail(_chatContext(tester), pane: AgentConversationPanel.usage);
+          await _settle(tester);
+          await tester.tap(find.text('看明细'));
+        },
+      );
+      shot(
+        '7-queue',
+        overrides: () => _overrides(chat: _queue()),
+        home: _agentChat,
+      );
+      shot(
+        '7-goal',
+        overrides: () => _overrides(chat: _sessionView([..._talkEvents(), _goal])),
+        home: _agentChat,
+        act: (tester) async => tester.tap(find.text('目标').first),
       );
       for (final pane in [
         AgentConversationPanel.progress,

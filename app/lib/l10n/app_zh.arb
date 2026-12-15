@@ -1430,6 +1430,32 @@
   "agentRelayHeld": "暂存中",
   "agentRelayRefused": "被拒收",
   "agentRelayExpired": "已过期",
+  "agentGoalPause": "暂停",
+  "agentLaneEarlier": "更早的内容",
+  "agentMcpReconnect": "重新连接",
+  "agentMcpEnable": "启用",
+  "agentMcpDisable": "停用",
+  "agentMcpActionFailed": "没能完成：{reason}",
+  "@agentMcpActionFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "agentContextTools": "工具",
+  "agentContextDetail": "看明细",
+  "agentContextMore": "另外 {count} 项",
+  "@agentContextMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentRunningHintQueue": "生成中 · 发送后排队",
+  "agentRunningHintInterrupt": "生成中 · 发送会打断它",
+  "agentRunningHintBusy": "生成中 · 长按发送可打断",
   "agentPlanReviewTitle": "计划待确认",
   "agentPlanReviewExpand": "展开全部计划",
   "agentPlanReviewCollapse": "收起",
@@ -6184,6 +6210,7 @@
   "engineGeneralAppSidebar": "应用内侧栏",
   "engineGeneralDefaultBrowser": "默认浏览器",
   "engineGeneralBusySend": "AI 工作时发送",
+  "engineGeneralBusySendHint": "Agent 对话也按这项",
   "engineGeneralQueueSend": "排队发送",
   "engineGeneralSteerSend": "插话发送",
   "engineFieldTheme": "主题",

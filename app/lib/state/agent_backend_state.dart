@@ -231,9 +231,13 @@ class AgentChatView {
   String? get mode => transcript.mode ?? capabilities.mode;
   String? get effort => transcript.effort ?? capabilities.effort;
 
-  /// ACP agents run one prompt at a time; Claude Code and Codex take a
-  /// message mid-turn (as a steer or after the turn).
-  bool get acceptsWhileRunning => !backendId.startsWith('acp:');
+  /// Told at its next step while a turn runs: Claude and Codex. An ACP agent
+  /// runs one prompt at a time.
+  bool get steersWhileRunning => !backendId.startsWith('acp:');
+
+  /// A message sent while a turn runs waits for it: in the agent's own queue,
+  /// or in the Host's for an ACP agent (an older Host keeps none).
+  bool get queuesWhileRunning => steersWhileRunning || capabilities.queues;
 
   double? get contextFraction {
     final used = transcript.contextUsed;
@@ -867,7 +871,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     if (channel == null || (trimmed.isEmpty && images.isEmpty) || _pending != null) return false;
     if (images.isEmpty && trimmed == '/login' && await _login(channel)) return true;
     final running = state.running;
-    if (running && !state.acceptsWhileRunning) {
+    if (running && !state.queuesWhileRunning) {
       state = _view(error: appL10n.agentBackendBusy);
       return false;
     }
@@ -882,7 +886,7 @@ class AgentChatController extends Notifier<AgentChatView> {
       requestId: id,
       text: trimmed,
       time: DateTime.now(),
-      mode: running ? (steer ? SendMode.steer : SendMode.queue) : SendMode.now,
+      mode: running ? (steer && state.steersWhileRunning ? SendMode.steer : SendMode.queue) : SendMode.now,
       attachments: images,
     );
     state = _view(opening: state.session == null, waking: state.saved != null);
@@ -905,7 +909,13 @@ class AgentChatController extends Notifier<AgentChatView> {
         key,
         withUploadedFiles(trimmed, files),
         clientMessageId: id,
-        placement: running ? (steer ? 'steer' : 'followup') : 'turn',
+        // The Host runs an ACP agent's follow-up at once when nothing is in its
+        // way, so a turn that began meanwhile cannot refuse it.
+        placement: !state.steersWhileRunning && state.capabilities.queues
+            ? 'followup'
+            : running
+            ? (steer ? 'steer' : 'followup')
+            : 'turn',
         images: pictures,
       );
       AgentSubmitReceipt receipt;
@@ -1094,11 +1104,37 @@ class AgentChatController extends Notifier<AgentChatView> {
     }
   }
 
+  Future<void> setGoal(String objective) => _control((key) => _channel!.setGoal(key, objective));
+  Future<void> pauseGoal() => _control(_channel!.pauseGoal);
+  Future<void> resumeGoal() => _control(_channel!.resumeGoal);
+  Future<void> clearGoal() => _control(_channel!.clearGoal);
+
+  Future<void> stopSubagent(String agentId) => _control((key) async => _channel!.stopSubagent(key, agentId));
+
+  /// A page of a subagent's saved conversation, the newest without [before].
+  Future<AgentSubagentPage?> subagentHistory(String agentId, {AgentSubagentPage? before}) async {
+    final key = state.session?.key;
+    if (key == null || _channel == null || !state.capabilities.subagentHistory) return null;
+    try {
+      return await _channel!.subagentHistory(key, agentId, before: before);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> renameSession(String title) => _control((key) => _channel!.rename(key, title));
+
+  /// Throws what the Host answers: the page says it beside the server.
+  Future<void> reconnectMcp(String server) => _channel!.reconnectMcpServer(state.session!.key, server);
+  Future<void> setMcpEnabled(String server, {required bool enabled}) =>
+      _channel!.setMcpServerEnabled(state.session!.key, server, enabled: enabled);
+
+  /// With what fills each part, where the agent can tell.
   Future<AgentContextUsage?> contextUsage() async {
     final key = state.session?.key;
     if (key == null || _channel == null || !state.capabilities.context) return null;
     try {
-      return await _channel!.contextUsage(key);
+      return await _channel!.contextUsage(key, full: true);
     } catch (_) {
       return null;
     }

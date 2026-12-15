@@ -19,6 +19,7 @@
 // ```
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
@@ -29,9 +30,11 @@ import '../../../l10n/l10n.dart';
 import '../../../state/agent_backend_state.dart';
 import '../../common/app_dialog.dart';
 import '../../common/app_sheet.dart';
+import '../../common/expand_reveal.dart';
 import '../../common/sheet_title_bar.dart';
 import '../../common/smooth_size.dart';
 import '../../features/feature_format.dart' show formatWhen;
+import '../../providers/provider_widgets.dart' show FormSmallButton;
 import '../../settings/settings_widgets.dart' show InfoRow, SettingsTile;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
@@ -160,6 +163,7 @@ class _AgentUsageBodyState extends ConsumerState<AgentUsageBody> {
                 used: transcript.contextUsed ?? snapshot.data?.used,
                 max: transcript.contextMax ?? snapshot.data?.max,
                 categories: snapshot.data?.categories ?? const [],
+                detail: snapshot.data,
               ),
             ),
             if (view.capabilities.compact)
@@ -196,11 +200,14 @@ class _AgentUsageBodyState extends ConsumerState<AgentUsageBody> {
 /// 「34%      68K / 200K」, the bar, then what fills it when the backend can
 /// tell (loaded once the sheet opens).
 class _ContextCard extends StatelessWidget {
-  const _ContextCard({required this.used, required this.max, required this.categories});
+  const _ContextCard({required this.used, required this.max, required this.categories, this.detail});
 
   final int? used;
   final int? max;
   final List<({String name, int tokens})> categories;
+
+  /// What each part is made of, where the agent itemizes it.
+  final AgentContextUsage? detail;
 
   @override
   Widget build(BuildContext context) {
@@ -280,8 +287,114 @@ class _ContextCard extends StatelessWidget {
                     ),
                   ),
           ),
+          if (detail case final detail?) _ContextDetail(detail),
         ],
       ),
+    );
+  }
+}
+
+/// A file with the folder it is in: 「dsh-app/CLAUDE.md」, as several share a name.
+String _shortPath(String path) {
+  final parts = path.split(RegExp(r'[/\\]')).where((part) => part.isNotEmpty).toList();
+  return parts.skip(math.max(0, parts.length - 2)).join('/');
+}
+
+/// 「明细」: the instruction files, skills, tools and prompt sections in the
+/// context, each group largest first; folded until asked for.
+class _ContextDetail extends StatefulWidget {
+  const _ContextDetail(this.usage);
+
+  final AgentContextUsage usage;
+
+  @override
+  State<_ContextDetail> createState() => _ContextDetailState();
+}
+
+class _ContextDetailState extends State<_ContextDetail> {
+  /// Rows a group shows; the rest are summed up in one.
+  static const _shown = 12;
+
+  var _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final dsh = DshColors.of(context);
+    final small = theme.textTheme.bodySmall!;
+    final usage = widget.usage;
+    final groups = [
+      (l10n.agentContextMemoryFiles, [for (final f in usage.files) (_shortPath(f.path), f.tokens)]),
+      (l10n.agentContextSkills, [for (final s in usage.skills) (s.name, s.tokens)]),
+      (
+        l10n.agentContextTools,
+        [for (final t in usage.tools) (t.server == null ? t.name : '${t.server} · ${t.name}', t.tokens)],
+      ),
+      (l10n.agentContextSystemPrompt, [for (final s in usage.sections) (s.name, s.tokens)]),
+    ].where((group) => group.$2.isNotEmpty).toList();
+    if (groups.isEmpty) return const SizedBox.shrink();
+    Widget row(String name, int tokens) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: small.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(formatTokens(tokens), style: AppType.tabular(small.copyWith(color: dsh.textTertiary))),
+        ],
+      ),
+    );
+    List<Widget> rowsOf(List<(String, int)> rows) {
+      final sorted = [...rows]..sort((a, b) => b.$2.compareTo(a.$2));
+      final rest = sorted.skip(_shown);
+      return [
+        for (final (label, tokens) in sorted.take(_shown)) row(label, tokens),
+        if (rest.isNotEmpty) row(l10n.agentContextMore(rest.length), rest.fold(0, (sum, each) => sum + each.$2)),
+      ];
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Transform.translate(
+            // The button's own inset lines up with the rows above.
+            offset: const Offset(-8, 0),
+            child: FormSmallButton(
+              label: _open ? l10n.commonCollapse : l10n.agentContextDetail,
+              onPressed: () {
+                Feel.tick();
+                setState(() => _open = !_open);
+              },
+            ),
+          ),
+        ),
+        ExpandReveal(
+          open: _open,
+          duration: AppMotion.standard,
+          curve: AppMotion.std,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (name, rows) in groups) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 2),
+                  child: Text(name, style: theme.textTheme.labelMedium?.copyWith(color: dsh.textTertiary)),
+                ),
+                ...rowsOf(rows),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

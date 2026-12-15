@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/agent_backend_state.dart';
 import '../../common/status_chip.dart';
+import '../../providers/provider_widgets.dart' show FormSmallButton;
 import '../../shell/page_frame.dart';
 import '../../theme/theme.dart';
 import '../agent_chat_list.dart';
@@ -12,7 +16,7 @@ import '../tool_view.dart';
 
 /// A subagent's own conversation (Claude's Agent tool, Codex's collab
 /// agents): what it was asked, what it ran and said, how it ended.
-class AgentLanePage extends ConsumerWidget {
+class AgentLanePage extends ConsumerStatefulWidget {
   const AgentLanePage({super.key, required this.callId});
 
   final String callId;
@@ -20,7 +24,42 @@ class AgentLanePage extends ConsumerWidget {
   static Route<void> route(String callId) => MaterialPageRoute<void>(builder: (_) => AgentLanePage(callId: callId));
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AgentLanePage> createState() => _AgentLanePageState();
+}
+
+class _AgentLanePageState extends ConsumerState<AgentLanePage> {
+  /// The subagent's saved conversation, read when a resumed session has none
+  /// of it: the pages so far, oldest first.
+  final _events = <Map<String, Object?>>[];
+  AgentSubagentPage? _page;
+  AgentTranscript? _saved;
+  var _loading = false;
+
+  String get callId => widget.callId;
+
+  @override
+  void initState() {
+    super.initState();
+    final lane = ref.read(agentChatProvider).transcript.lanes[callId];
+    if (lane != null && lane.transcript.items.isEmpty) unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final agentId = ref.read(agentChatProvider).transcript.lanes[callId]?.agentId;
+    if (agentId == null || _loading) return;
+    _loading = true;
+    final page = await ref.read(agentChatProvider.notifier).subagentHistory(agentId, before: _page);
+    _loading = false;
+    if (!mounted || page == null || page.events.isEmpty) return;
+    setState(() {
+      _page = page;
+      _events.insertAll(0, page.events);
+      _saved = AgentTranscript(lane: true)..reset(_events);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
@@ -49,6 +88,13 @@ class AgentLanePage extends ConsumerWidget {
       if (lane?.durationMs != null) '${(lane!.durationMs! / 1000).toStringAsFixed(1)}s',
     ];
     final items = lane?.transcript.items ?? const <ChatItem>[];
+    final saved = _saved;
+    final agentId = lane?.agentId;
+    final canStop = running && agentId != null && ref.watch(agentChatProvider.select((v) => v.capabilities.subagents));
+    bool openLane(String id) {
+      Navigator.of(context).push(AgentLanePage.route(id));
+      return true;
+    }
 
     return AppPage(
       title: lane?.description.isNotEmpty == true ? lane!.description : l10n.agentLaneTitle,
@@ -74,21 +120,48 @@ class AgentLanePage extends ConsumerWidget {
                           style: AppType.tabular(theme.textTheme.labelMedium!.copyWith(color: colors.textTertiary)),
                         ),
                       ),
-                    ],
+                    ] else
+                      const Spacer(),
+                    if (canStop)
+                      FormSmallButton(
+                        label: l10n.commonStop,
+                        onPressed: () {
+                          Feel.tick();
+                          unawaited(ref.read(agentChatProvider.notifier).stopSubagent(agentId));
+                        },
+                      ),
                   ],
                 ),
                 if (lane?.summary?.isNotEmpty == true) ...[
                   const SizedBox(height: 8),
                   Text(lane!.summary!, style: theme.textTheme.bodyMedium),
                 ],
+                if (_page?.hasOlder ?? false)
+                  Center(
+                    child: FormSmallButton(label: l10n.agentLaneEarlier, onPressed: () => unawaited(_load())),
+                  ),
               ],
             ),
           ),
         ),
+        if (saved != null)
+          SliverToBoxAdapter(
+            child: AgentChatList(
+              items: saved.items,
+              turns: saved.turns,
+              running: false,
+              transcript: saved,
+              readOnly: true,
+              scrollable: false,
+              onOpenSubagent: openLane,
+              topPadding: 8,
+              bottomPadding: items.isEmpty ? 24 : 0,
+            ),
+          ),
         SliverToBoxAdapter(
           child: AgentChatList(
             items: [
-              if (prompt != null && prompt.trim().isNotEmpty)
+              if (saved == null && prompt != null && prompt.trim().isNotEmpty)
                 UserChatItem(
                   seq: -1,
                   time: DateTime.fromMillisecondsSinceEpoch(0),
@@ -103,10 +176,7 @@ class AgentLanePage extends ConsumerWidget {
             transcript: lane?.transcript,
             readOnly: true,
             scrollable: false,
-            onOpenSubagent: (id) {
-              Navigator.of(context).push(AgentLanePage.route(id));
-              return true;
-            },
+            onOpenSubagent: openLane,
             topPadding: 8,
             bottomPadding: 24,
           ),

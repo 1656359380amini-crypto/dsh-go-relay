@@ -14,16 +14,20 @@
 
 import 'dart:async';
 
+import 'package:dsh_client/dsh_client.dart' show DshException;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_settings_state.dart';
+import '../common/app_sheet.dart';
 import '../common/list_page_row.dart';
+import '../common/sheet_title_bar.dart';
 import '../common/status_dot.dart' show StatusTone;
 import '../features/feature_widgets.dart';
 import '../providers/provider_widgets.dart' show ProviderDot;
+import '../settings/settings_widgets.dart' show SettingsTile;
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -144,7 +148,7 @@ class AgentInventoryPage extends ConsumerWidget {
       ];
     } else {
       final rows = switch (part) {
-        AgentInventoryPart.mcp => _mcp(context, inventory.mcpServers),
+        AgentInventoryPart.mcp => _mcp(context, ref, inventory.mcpServers),
         AgentInventoryPart.skills => _skills(context, inventory.skills, inventory.subagents),
         AgentInventoryPart.instructions => _instructions(context, inventory.instructionFiles),
       };
@@ -164,9 +168,62 @@ class AgentInventoryPage extends ConsumerWidget {
     return AppPage.list(title: title, children: children);
   }
 
-  List<Widget> _mcp(BuildContext context, List<({String name, String status, int? toolCount, String? scope})> servers) {
+  /// A server's actions in the open session: reconnect it, turn it on or off.
+  Future<void> _mcpActions(BuildContext context, WidgetRef ref, String name, {required bool off}) async {
+    final l10n = context.l10n;
+    final caps = ref.read(agentChatProvider).capabilities;
+    final controller = ref.read(agentChatProvider.notifier);
+    SettingsTile action(BuildContext sheet, IconData icon, String title, Future<void> Function() run) =>
+        SettingsTile(icon: icon, tinted: false, chevron: false, title: title, onTap: () => Navigator.pop(sheet, run));
+    final run = await showAppSheet<Future<void> Function()>(
+      context,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SheetTitleBar(name),
+            SheetGroup(
+              margin: const EdgeInsets.symmetric(horizontal: SheetTitleBar.inset),
+              children: [
+                if (caps.mcpReconnect && !off)
+                  action(sheet, AppIcons.refresh, l10n.agentMcpReconnect, () => controller.reconnectMcp(name)),
+                if (caps.mcpToggle)
+                  action(
+                    sheet,
+                    off ? AppIcons.completed : AppIcons.stopped,
+                    off ? l10n.agentMcpEnable : l10n.agentMcpDisable,
+                    () => controller.setMcpEnabled(name, enabled: off),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+    if (run == null) return;
+    try {
+      await run();
+    } on DshException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(l10n.agentMcpActionFailed(error.message))));
+      }
+    }
+    if (context.mounted) ref.invalidate(agentInventoryProvider(backendId));
+  }
+
+  List<Widget> _mcp(
+    BuildContext context,
+    WidgetRef ref,
+    List<({String name, String status, int? toolCount, String? scope})> servers,
+  ) {
     final l10n = context.l10n;
     if (servers.isEmpty) return const [];
+    final caps = ref.watch(agentChatProvider.select((v) => v.backendId == backendId ? v.capabilities : null));
+    bool acts(String status) => caps != null && (caps.mcpToggle || (caps.mcpReconnect && status != 'disabled'));
     return [
       ListPageCard(
         children: [
@@ -185,6 +242,9 @@ class AgentInventoryPage extends ConsumerWidget {
                 if (server.toolCount case final count?) l10n.agentMcpTools(count),
                 ?_scope(l10n, server.scope),
               ].join(' · '),
+              onTap: acts(server.status)
+                  ? () => unawaited(_mcpActions(context, ref, server.name, off: server.status == 'disabled'))
+                  : null,
               trailing: ProviderDot(switch (server.status) {
                 'connected' => StatusTone.ok,
                 'failed' => StatusTone.error,
