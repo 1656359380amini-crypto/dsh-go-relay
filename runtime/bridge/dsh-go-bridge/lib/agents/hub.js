@@ -53,6 +53,8 @@ const MAX_LOG = 20_000;
 const MAX_IMAGES = 200;
 // Messages an ACP session holds for after its turn; more than this is not a queue anyone reads.
 const MAX_QUEUED = 20;
+/** What changes the context's size or its window. */
+const CONTEXT_MOVES = new Set(['turn.end', 'compaction.end', 'model.changed']);
 const IMAGE_EVENTS = new Set(['user.message', 'assistant.message', 'tool.result']);
 // Capabilities the App only needs to know exist.
 const FLAGS = ['permissions', 'questions', 'compact', 'init', 'context', 'tasks', 'account', 'fork', 'rewind', 'goals', 'subagents', 'rename'];
@@ -476,6 +478,7 @@ export class AgentHub {
       queue: [], // ACP only: inputs waiting for the turn to end, oldest first ({input, staged, sent})
       model: null, title: null,
       instanceId: randomUUID(), turnToken: 0, activeTurn: null, openTurns: new Map(), cancellation: undefined,
+      tellsContext: false, contextReads: 0,
     };
     // Events that arrive while the history loads wait for it; their seq
     // orders and deduplicates them against the seed.
@@ -495,7 +498,7 @@ export class AgentHub {
     this.#updateTurns(live, history);
     this.#updateMetadata(live, history);
     live.cost.accept(history);
-    live.log = history.map(event => this.#relay(live, event));
+    live.log = this.#withContext(live, history).map(event => this.#relay(live, event));
     this.#live.set(key, live);
     this.#mcpKeys.set(key, mcpKey);
     for (const batch of buffered) {
@@ -503,6 +506,7 @@ export class AgentHub {
       if (fresh.length) this.#receive(live, fresh);
     }
     buffered = null;
+    this.#readContext(live);
     if (this.#idleMs === 0) this.#reap();
     return key;
   }
@@ -930,7 +934,8 @@ export class AgentHub {
       live.queue = [];
       batch = [...batch, this.#pending(live, { dropped })];
     }
-    this.#publish(live, batch);
+    this.#publish(live, this.#withContext(live, batch));
+    if (batch.some(event => CONTEXT_MOVES.has(event.type))) this.#readContext(live);
     this.#drain(live);
     if (live.session.status === 'disposed' && this.#live.get(live.key) === live) {
       this.#live.delete(live.key);
@@ -938,6 +943,34 @@ export class AgentHub {
       live.unsubscribe?.();
       for (const client of live.clients) client({ op: 'closed', key: live.key, reason: 'ended' });
     }
+  }
+
+  /**
+   * Claude reports what each response used, never the context as such: every
+   * response of the main thread is followed by how full it left the context.
+   * A backend that sends `context.usage` itself is left alone.
+   */
+  #withContext(live, batch) {
+    return batch.flatMap(event => {
+      if (event.type === 'context.usage') live.tellsContext = true;
+      if (live.tellsContext || event.type !== 'assistant.message' || event.parentCallId !== undefined || !event.usage) return [event];
+      const { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } = event.usage;
+      const used = input + output + cacheRead + cacheWrite;
+      if (used === 0) return [event];
+      live.contextReads += 1; // a read asked before this response is older than it
+      return [event, { type: 'context.usage', used }];
+    });
+  }
+
+  /** Ask the backend for its own count and window size, for clients that only listen. */
+  #readContext(live) {
+    const context = live.session.capabilities?.context;
+    if (!context || live.tellsContext || live.session.status === 'disposed') return;
+    const read = ++live.contextReads;
+    Promise.resolve().then(() => context.usage('summary')).then(({ used, max }) => {
+      if (live.tellsContext || !(max > 0)) return;
+      this.#publish(live, [read === live.contextReads ? { type: 'context.usage', used, max } : { type: 'context.capacity', contextWindow: max }]);
+    }).catch(error => this.#logger?.debug?.(`agents: context usage failed (${error?.message ?? error})`));
   }
 
   /** A session leaving #live keeps its process slot until its backend and staged images are gone. */
@@ -965,6 +998,8 @@ export class AgentHub {
         live.log = live.log.filter(e => !(e.type === 'assistant.delta' && e.attemptId === event.attemptId));
       } else if (event.type === 'tool.result') {
         live.log = live.log.filter(e => !(e.type === 'tool.output' && e.callId === event.callId && e.parentCallId === event.parentCallId));
+      } else if (event.type === 'context.usage') {
+        live.log = live.log.filter(e => e.type !== 'context.usage');
       }
       live.log.push(event);
     }

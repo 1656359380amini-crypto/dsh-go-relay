@@ -63,7 +63,11 @@ function fixture(t, Hub, commands, run) {
   const ops = commands(hub);
   t.after(async () => { await hub.dispose(); rmSync(root, { recursive: true, force: true }); });
   return { hub, calls, call: message => run(ops, message),
-    open: backendId => hub.start({ backendId, target: { kind: 'resume', sessionId: 's1', cwd: root } }) };
+    async open(backendId) {
+      const key = await hub.start({ backendId, target: { kind: 'resume', sessionId: 's1', cwd: root } });
+      calls.length = 0; // opening reads the context once by itself
+      return key;
+    } };
 }
 
 for (const [name, Hub, commands, run] of [['host', HostHub, hostCommands, hostRun], ['bridge', BridgeHub, bridgeCommands, bridgeRun]]) {
@@ -90,8 +94,8 @@ for (const [name, Hub, commands, run] of [['host', HostHub, hostCommands, hostRu
     failed(await f.call({ op: 'goal', key, action: 'set', objective: '  ' }), 'bad-request');
     failed(await f.call({ op: 'goal', key, action: 'set', objective: 'x', tokenBudget: 0 }), 'bad-request');
     failed(await f.call({ op: 'goal', key, action: 'finish' }), 'bad-request');
-    failed(await f.call({ op: 'goal', key: await f.open('codex'), action: 'pause' }), 'unsupported');
     assert.equal(f.calls.length, 5);
+    failed(await f.call({ op: 'goal', key: await f.open('codex'), action: 'pause' }), 'unsupported');
   });
 
   test(`${name}: a subagent is stopped by its id, and its older transcript comes in pages`, async t => {

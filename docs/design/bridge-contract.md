@@ -470,6 +470,7 @@ Claude 和 Codex 自己排队：回合进行中收到的 `followup` / `steer` �
 - `goal`：`objective` 去掉空白后不能为空，最长 64 KiB；`tokenBudget` 省略或为正整数。
 - `subagent-history`：不带 `window` 取最新一页；往前翻时把上一页的 `skippedFromStart`、`sourceCursor` 原样带回，`count` 是想要的条数（正整数）。Claude 按 `count` / `skipFromStart` 从磁盘记录切片，Codex 只认 `sourceCursor`。`events` 与实时子代理事件同一口径（带 `parentCallId`），图片换成描述并登记到该会话，可用图片路由读取。整页超过通道单帧上限回 `subagent-history-too-large`。
 - `context`：省略 `detail` 等于 `summary`，结果形状不变；`full` 时后端能分项的（Claude）多带 `sections:[{name,tokens}]`、`files:[{path,tokens}]`、`skills:[{name,tokens}]`、`tools:[{name,tokens,server?}]`，不能分项的照常只回摘要。
+- 上下文占用会自己推来，不用查：后端不发 `context.usage` 的（Claude），主机在主线每条回复后按该回复的用量补一条 `{type:'context.usage',used}`，打开会话、每轮结束、压缩结束和换模型后再按 `summary` 补 `{used,max}`；日志只留最新一条。
 - `rename`：`title` 去掉空白后不能为空，最长 1024 字符。
 
 能力里另有 `fork`、`rewind` 两个布尔值，只表示后端有此能力；主机还没有对应操作。

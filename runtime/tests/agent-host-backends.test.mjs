@@ -213,7 +213,7 @@ test('the channel opens a session, relays input and decisions, and detaches on c
     assert.equal(opened.ok, true);
     const { key, events, capabilities } = opened.result;
     assert.equal(key, 'codex/s1');
-    assert.deepEqual(events.map(e => e.type), ['session.ready']);
+    assert.deepEqual(events.map(e => e.type), ['session.ready', 'context.usage']);
     assert.deepEqual(capabilities.models, { current: 'm1', options: [{ id: 'm1', label: 'One' }] });
     assert.equal(capabilities.permissions, true);
     assert.equal(capabilities.questions, false);
@@ -291,6 +291,7 @@ test('the channel relays each session control, and a session without it answers 
     const call = message => socket.request({ id: ++id, ...message });
     const key = (await call({ op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/w' } })).result.key;
     const session = fake.opened[0];
+    session.calls.length = 0; // opening reads the context once by itself
 
     assert.deepEqual((await call({ op: 'effort', key, effort: 'high' })).result, {});
     assert.deepEqual((await call({ op: 'effort', key, effort: null })).result, {});
