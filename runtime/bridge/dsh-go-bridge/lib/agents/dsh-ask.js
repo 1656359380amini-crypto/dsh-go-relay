@@ -2,8 +2,8 @@
 // (dsh-ask-mcp.js, one tool: ask_dsh) forwards each call to a loopback endpoint
 // here, which runs one turn of an ordinary DSH session and answers with DSH's
 // reply; anything it needs approved is approved in DSH Go, under the host's
-// default preset and policy. The bridge's own hub lends the server directly; an
-// agent host in another process finds the endpoint through ask.json. Calls with
+// default preset and policy. It finds the
+// endpoint through ask.json, for the bridge's own hub and for an agent host elsewhere. Calls with
 // the same key keep talking to the same DSH session unless they name one.
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -148,10 +148,7 @@ export function createDshAsk(getController, { maxWaitMs = ASK_TIMEOUT_MS } = {})
   return {
     /** The stdio MCP server for a session the bridge's hub opens in `cwd`; `key` is its MCP key. */
     async server(cwd, key) {
-      return {
-        name: 'dsh', command: process.execPath, args: [MCP_SCRIPT],
-        env: { DSH_ASK_URL: await listen(), DSH_ASK_TOKEN: token, DSH_ASK_KEY: key, DSH_ASK_CWD: cwd },
-      };
+      return { name: 'dsh', command: process.execPath, args: [MCP_SCRIPT, (await this.publish()).file, key, cwd] };
     },
     /** Writes `{url,token}` to `$DSH_HOME/dsh-go/ask.json` (0600) for agent hosts in other processes. */
     publish() {

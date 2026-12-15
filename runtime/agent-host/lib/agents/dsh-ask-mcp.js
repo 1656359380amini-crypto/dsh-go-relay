@@ -1,9 +1,12 @@
 // The stdio MCP server the agent hub lends its sessions (dsh-ask.js): one
 // tool, ask_dsh, forwarded to DSH's loopback endpoint. Newline-delimited
 // JSON-RPC, no dependencies.
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-const { DSH_ASK_URL: url, DSH_ASK_TOKEN: token, DSH_ASK_KEY: key, DSH_ASK_CWD: cwd } = process.env;
+// The endpoint and its token stay in ask.json: command lines can be read by others.
+const [, , file, key, cwd] = process.argv;
+const { url, token } = JSON.parse(readFileSync(file, 'utf8'));
 const PROGRESS_INTERVAL_MS = 30_000;
 const calls = new Map();
 

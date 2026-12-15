@@ -86,11 +86,17 @@ test('an abandoned ask withdraws its queued prompt, or stops its running turn', 
   assert.deepEqual(await run(false), ['cancel', 's1']);
 });
 
+/** What the MCP server is started with: where the endpoint is told, whose calls these are. */
+function lent({ args: [, file, key, cwd] }) {
+  return { ...JSON.parse(readFileSync(file, 'utf8')), key, cwd };
+}
+
 async function localAsk(entry, prompt, sessionId) {
-  const response = await fetch(entry.env.DSH_ASK_URL, {
+  const { url, token, key, cwd } = lent(entry);
+  const response = await fetch(url, {
     method: 'POST',
-    headers: { authorization: `Bearer ${entry.env.DSH_ASK_TOKEN}` },
-    body: JSON.stringify({ prompt, sessionId, key: entry.env.DSH_ASK_KEY, cwd: entry.env.DSH_ASK_CWD }),
+    headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt, sessionId, key, cwd }),
   });
   return { status: response.status, body: await response.json() };
 }
@@ -149,8 +155,11 @@ test('only sessions opened after DSH appears borrow its MCP server', async t => 
   const service = await f.start(controller([]));
   await hub.start(create);
   assert.deepEqual(hosts[1].mcpServers.map(server => server.name), ['dsh']);
-  assert.equal(hosts[1].mcpServers[0].env.DSH_ASK_CWD, f.home);
-  assert.equal(typeof hosts[1].mcpServers[0].env.DSH_ASK_KEY, 'string');
+  const { key, cwd, token } = lent(hosts[1].mcpServers[0]);
+  assert.equal(cwd, f.home);
+  assert.equal(typeof key, 'string');
+  // Claude Code may get servers on its command line, which is no place for a token.
+  assert(!JSON.stringify(hosts[1].mcpServers).includes(token));
   await service.close();
   writeFileSync(f.file, '{unfinished');
   await hub.start(create);
@@ -236,11 +245,11 @@ test('a scope serializes its calls and keeps its DSH session independently of ot
 
 test('the bridge lends its MCP server directly; it answers through the loopback endpoint, which wants its token', async t => {
   const dsh = controller([idle(6, 'done')], [ended(6)]);
-  const service = createDshAsk(() => dsh);
-  t.after(() => service.close());
+  const service = await dshHome(t).start(dsh);
   const entry = await service.server('/project', 'scope-p');
+  assert.equal(entry.env, undefined);
   assert.equal(entry.name, 'dsh');
-  assert.equal((await fetch(entry.env.DSH_ASK_URL, { method: 'POST', body: '{}' })).status, 404);
+  assert.equal((await fetch(lent(entry).url, { method: 'POST', body: '{}' })).status, 404);
 
   const { child, call } = mcpClient(entry, t);
   assert.equal((await call(1, 'initialize', { protocolVersion: '2025-11-25', capabilities: {} })).result.serverInfo.name, 'dsh');
