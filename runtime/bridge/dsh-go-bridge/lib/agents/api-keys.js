@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { AgentError } from './errors.js';
 
 export const API_KEY_BACKENDS = new Set(['claude', 'codex', 'acp:agy']);
@@ -28,10 +28,10 @@ export const PI_APIS = new Set(['openai-completions', 'openai-responses', 'anthr
 const PI_OWNED = 'dsh-go-';
 
 const text = (value, max) => (typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined);
-const storeFailed = () => new AgentError('api-key-store-failed', 'the API key could not be read or saved on this host');
+export const storeFailed = () => new AgentError('api-key-store-failed', 'the API key could not be read or saved on this host');
 
 /** Replaces `file` whole, readable only by this user. */
-function writeJson(file, data) {
+export function writeJson(file, data) {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -94,20 +94,29 @@ function storesOf(module, backend, dir, debug) {
 const modelOf = (backend, channel) => (backend === 'claude' ? channel.env?.ANTHROPIC_MODEL
   : backend === 'codex' ? Object.keys(channel.models ?? {})[0] : undefined);
 
-function rowOf(stores, channel) {
-  const token = channel.tokenRef === undefined ? undefined : stores.tokens.read(channel.tokenRef);
-  const model = modelOf(stores.backend, channel);
+/** Rows with their keys: for channels.js, never for a reply. */
+function rowsOf(stores) {
+  const data = stores.channels.read();
   return {
-    id: channel.id, name: channel.name,
-    ...(channel.baseUrl === undefined ? {} : { baseUrl: channel.baseUrl }),
-    ...(model === undefined ? {} : { model }),
-    ...(token === undefined ? {} : { keyTail: token.slice(-4) }),
+    active: data.active ?? null,
+    keys: data.channels.map(channel => {
+      const model = modelOf(stores.backend, channel);
+      return {
+        id: channel.id, name: channel.name,
+        ...(channel.baseUrl === undefined ? {} : { baseUrl: channel.baseUrl }),
+        ...(model === undefined ? {} : { model }),
+        key: channel.tokenRef === undefined ? undefined : stores.tokens.read(channel.tokenRef),
+      };
+    }),
   };
 }
 
+/** A view carries a key's last four characters, never the key. */
+const tailed = ({ key, ...row }) => ({ ...row, ...(key === undefined ? {} : { keyTail: key.slice(-4) }) });
+
 function view(stores) {
-  const data = stores.channels.read();
-  return { backend: stores.backend, active: data.active ?? null, keys: data.channels.map(channel => rowOf(stores, channel)) };
+  const { active, keys } = rowsOf(stores);
+  return { backend: stores.backend, active, keys: keys.map(tailed) };
 }
 
 /**
@@ -178,6 +187,21 @@ export function listApiKeys(module, backend, dir, debug) {
   return view(storesOf(module, backend, dir, debug));
 }
 
+/** A key as it may go into a request header. */
+export function checkedKey(key) {
+  if (!/^[\x21-\x7e]+$/.test(key)) throw new AgentError('api-key-invalid', 'an API key is printable ASCII without spaces');
+  return key;
+}
+
+/** A base URL as the adapters accept it. */
+export function checkedUrl(module, url) {
+  try {
+    return module.validateCodexBaseUrl(url);
+  } catch {
+    throw new AgentError('api-key-url-invalid', 'the base URL must be https (http only for localhost), without credentials, query or fragment');
+  }
+}
+
 /** A key's name, the key and, when the backend takes one, its validated base URL. */
 function keyFields(module, raw, withUrl) {
   const name = text(raw?.name, 128);
@@ -185,27 +209,22 @@ function keyFields(module, raw, withUrl) {
   const baseUrl = text(raw?.baseUrl, 2048);
   if (!name || !key || (withUrl && !baseUrl)) throw new AgentError('bad-request', withUrl
     ? 'an API key needs a name, a base URL and the key' : 'an API key needs a name and the key');
-  // It ends up in a request header.
-  if (!/^[\x21-\x7e]+$/.test(key)) throw new AgentError('api-key-invalid', 'an API key is printable ASCII without spaces');
-  if (!withUrl) return { name, key };
-  try {
-    return { name, key, url: module.validateCodexBaseUrl(baseUrl) };
-  } catch {
-    throw new AgentError('api-key-url-invalid', 'the base URL must be https (http only for localhost), without credentials, query or fragment');
-  }
+  checkedKey(key);
+  return withUrl ? { name, key, url: checkedUrl(module, baseUrl) } : { name, key };
 }
 
-/** pi's models.json: PI_CODING_AGENT_DIR, else ~/.pi/agent, as pi resolves it. */
-function piModelsFile() {
+/** A file in pi's agent directory: PI_CODING_AGENT_DIR, else ~/.pi/agent, as pi resolves it. */
+export function piFile(name) {
   const dir = process.env.PI_CODING_AGENT_DIR;
   const agentDir = dir === '~' ? homedir() : dir?.startsWith('~/') ? join(homedir(), dir.slice(2)) : dir;
-  return join(agentDir || join(homedir(), '.pi', 'agent'), 'models.json');
+  return join(agentDir || join(homedir(), '.pi', 'agent'), name);
 }
+const piModelsFile = () => piFile('models.json');
 
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The file as pi reads it: a BOM, `//` comments and trailing commas allowed. */
-function readPiModels(file) {
+/** A file as pi reads it: a BOM, `//` comments and trailing commas allowed. */
+export function readPiJson(file) {
   let source;
   try {
     source = readFileSync(file, 'utf8');
@@ -219,24 +238,36 @@ function readPiModels(file) {
   let data;
   try { data = JSON.parse(json); } catch { /* Reported below. */ }
   if (!isObject(data) || !(data.providers === undefined || isObject(data.providers))) {
-    throw new AgentError('api-key-store-failed', 'pi\'s models.json is not valid; fix it on this host first');
+    throw new AgentError('api-key-store-failed', `pi's ${basename(file)} is not valid; fix it on this host first`);
   }
   return data;
 }
 
 // `$` and `!` start pi's environment and command references; `$$` and `$!` are themselves.
-const piKey = key => key.replace(/[$!]/g, '$$$&');
+export const piKey = key => key.replace(/[$!]/g, '$$$&');
+
+function piRows() {
+  const providers = readPiJson(piModelsFile()).providers ?? {};
+  return Object.entries(providers).filter(([id, row]) => id.startsWith(PI_OWNED) && isObject(row)).map(([id, row]) => ({
+    id: id.slice(PI_OWNED.length), name: row.name ?? id, baseUrl: row.baseUrl, api: row.api,
+    models: (Array.isArray(row.models) ? row.models : []).map(model => model?.id),
+    key: String(row.apiKey ?? '').replace(/\$([$!])/g, '$1'),
+  }));
+}
 
 function piView() {
-  const providers = readPiModels(piModelsFile()).providers ?? {};
-  return {
-    backend: 'acp:pi', active: null,
-    keys: Object.entries(providers).filter(([id, row]) => id.startsWith(PI_OWNED) && isObject(row)).map(([id, row]) => ({
-      id: id.slice(PI_OWNED.length), name: row.name ?? id, baseUrl: row.baseUrl,
-      model: (Array.isArray(row.models) ? row.models : []).map(model => model?.id).join(', '),
-      keyTail: String(row.apiKey ?? '').replace(/\$([$!])/g, '$1').slice(-4), api: row.api,
-    })),
-  };
+  return { backend: 'acp:pi', active: null, keys: piRows().map(({ models, ...row }) => tailed({ ...row, model: models.join(', ') })) };
+}
+
+/** Adds or replaces the hub-owned provider `dsh-go-<id>`. */
+export function putPiEndpoint({ id, name, key, url, api, models }) {
+  const file = piModelsFile();
+  const data = readPiJson(file);
+  data.providers = { ...data.providers, [PI_OWNED + id]: {
+    name, baseUrl: url.replace(/\/$/, ''), api, apiKey: piKey(key), models: models.map(model => ({ id: model })),
+  } };
+  writeJson(file, data);
+  return piView();
 }
 
 function savePiEndpoint(module, raw) {
@@ -245,18 +276,12 @@ function savePiEndpoint(module, raw) {
   if (!models?.length) throw new AgentError('bad-request', 'a pi endpoint needs at least one model id');
   const api = raw?.api ?? 'openai-completions';
   if (!PI_APIS.has(api)) throw new AgentError('bad-request', `api must be one of ${[...PI_APIS].join(', ')}`);
-  const file = piModelsFile();
-  const data = readPiModels(file);
-  data.providers = { ...data.providers, [PI_OWNED + module.channelProfileSlug(name)]: {
-    name, baseUrl: url.replace(/\/$/, ''), api, apiKey: piKey(key), models: models.map(id => ({ id })),
-  } };
-  writeJson(file, data);
-  return piView();
+  return putPiEndpoint({ id: module.channelProfileSlug(name), name, key, url, api, models });
 }
 
 function removePiEndpoint(id) {
   const file = piModelsFile();
-  const data = readPiModels(file);
+  const data = readPiJson(file);
   if (!Object.hasOwn(data.providers ?? {}, PI_OWNED + id)) throw new AgentError('unknown-api-key', 'no such API key on this host');
   delete data.providers[PI_OWNED + id];
   // What this hub added leaves nothing behind.
@@ -267,18 +292,25 @@ function removePiEndpoint(id) {
   return piView();
 }
 
+/** The backend's keys with the keys themselves: for channels.js, never for a reply. */
+export function apiKeyRows(module, backend, dir, debug) {
+  return backend === 'acp:pi' ? { active: null, keys: piRows() } : rowsOf(storesOf(module, backend, dir, debug));
+}
+
 /** Saves a key under its name; Claude/Codex also require baseUrl and accept model, pi requires both. */
 export function saveApiKey(module, backend, dir, raw, debug) {
   if (backend === 'acp:pi') return savePiEndpoint(module, raw);
+  const { name, key, url } = keyFields(module, raw, backend !== 'acp:agy');
+  return putApiKey(module, backend, dir, { id: module.channelProfileSlug(name), name, key, url, model: text(raw?.model, 256) }, debug);
+}
+
+/** Stores a checked key under `id` and makes it the backend's active one. */
+export function putApiKey(module, backend, dir, { id, name, key, url, model }, debug) {
   const stores = storesOf(module, backend, dir, debug);
-  const agy = backend === 'acp:agy';
-  const { name, key, url } = keyFields(module, raw, !agy);
-  const model = text(raw?.model, 256);
-  const id = module.channelProfileSlug(name);
   const tokenRef = stores.ref(id);
   stores.tokens.write(tokenRef, key);
   if (stores.tokens.read(tokenRef) !== key) throw storeFailed();
-  stores.channels.save(agy ? { id, name, tokenRef } : backend === 'claude'
+  stores.channels.save(backend === 'acp:agy' ? { id, name, tokenRef } : backend === 'claude'
     // The vendors document their base URLs without the trailing slash URL parsing adds to a bare host.
     ? { id, name, baseUrl: url.replace(/\/$/, ''), tokenRef, ...(model ? { env: Object.fromEntries(CLAUDE_MODEL_ENV.map(env => [env, model])) } : {}) }
     // A mapped model joins the session's model list.

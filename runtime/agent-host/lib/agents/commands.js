@@ -44,6 +44,13 @@ function cancelTargetOf(raw) {
   return { instanceId, turnToken: raw.turnToken };
 }
 
+function channelIdOf(message, optional = false) {
+  if (optional && message.channelId === undefined) return undefined;
+  const id = str(message.channelId, 128);
+  if (!id) throw bad('channelId is required');
+  return id;
+}
+
 /** Default unary snapshot: briefly borrow an attachment and retain no listener. */
 export async function agentSnapshot(hub, key) {
   const attach = await hub.prepareAttachment(key);
@@ -84,6 +91,26 @@ export function createAgentCommands(hub, {
     },
     async 'api-key-remove'(message) {
       return hub.removeApiKey(str(message.backend, 128) ?? '', str(message.keyId, 128) ?? '');
+    },
+    // `channelId`, not `id`: `id` is the channel request's own.
+    async channels() {
+      return hub.channels();
+    },
+    async 'channel-save'(message) {
+      const { name, endpoints, models, key, piProvider } = message;
+      return hub.saveChannel({ channelId: channelIdOf(message, true), name, endpoints, models, key, piProvider });
+    },
+    async 'channel-use'(message) {
+      if (typeof message.on !== 'boolean') throw bad('on must be true or false');
+      return hub.useChannel(channelIdOf(message), str(message.backend, 128) ?? '', message.on);
+    },
+    async 'channel-remove'(message) {
+      return hub.removeChannel(channelIdOf(message));
+    },
+    async 'channel-dsh'(message) {
+      const route = message.route === null ? null : str(message.route, 256);
+      if (!route && route !== null) throw bad('route must be a DSH route id or null');
+      return hub.channelDsh(channelIdOf(message), route);
     },
     async list(message) {
       return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true, only: message.only }), live: hub.liveSessions() };
