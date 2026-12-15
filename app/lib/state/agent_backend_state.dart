@@ -1152,6 +1152,9 @@ class AgentChatController extends Notifier<AgentChatView> {
         error: state.error,
         retryable: state.retryable,
       );
+      if (commands.isNotEmpty) {
+        unawaited(ref.read(agentChatDefaultsProvider(_backend).notifier).learnCommands(commands));
+      }
     } catch (_) {}
   }
 

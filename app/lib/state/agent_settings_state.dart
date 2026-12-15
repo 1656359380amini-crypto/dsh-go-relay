@@ -79,6 +79,7 @@ class AgentChatDefaults {
     this.modes = const [],
     this.efforts = const [],
     this.images = false,
+    this.commands = const [],
   });
 
   factory AgentChatDefaults.fromJson(Object? json) {
@@ -96,6 +97,10 @@ class AgentChatDefaults {
       modes: options('modes'),
       efforts: options('efforts'),
       images: map['images'] == true,
+      commands: [
+        for (final command in map['commands'] is List ? map['commands'] as List : const [])
+          AgentCommand.fromJson(command),
+      ],
     );
   }
 
@@ -113,6 +118,10 @@ class AgentChatDefaults {
   /// The last session took pictures.
   final bool images;
 
+  /// The agent's own "/" commands as its last session listed them, so they
+  /// can be picked before the next one is running.
+  final List<AgentCommand> commands;
+
   Map<String, Object?> toJson() {
     List<Map<String, Object?>> rows(List<AgentOption> options) => [
       for (final option in options) {'id': option.id, 'label': option.label, 'description': ?option.description},
@@ -126,6 +135,10 @@ class AgentChatDefaults {
       'modes': rows(modes),
       'efforts': rows(efforts),
       'images': images,
+      'commands': [
+        for (final command in commands)
+          {'name': command.name, 'description': ?command.description, 'argumentHint': ?command.argumentHint},
+      ],
     };
   }
 }
@@ -204,10 +217,12 @@ class AgentChatDefaultsController extends Notifier<AgentChatDefaults> {
       modes: d.modes,
       efforts: d.efforts,
       images: d.images,
+      commands: d.commands,
     ),
   );
 
-  /// Keeps what an open session of this agent offers.
+  /// Keeps what an open session of this agent offers. A session that listed
+  /// no commands (it may not have got to it yet) leaves the last list alone.
   Future<void> learn(AgentSessionCapabilities caps) => _update(
     (d) => AgentChatDefaults(
       model: d.model,
@@ -218,6 +233,22 @@ class AgentChatDefaultsController extends Notifier<AgentChatDefaults> {
       modes: caps.modes,
       efforts: caps.efforts,
       images: caps.images,
+      commands: caps.commands.isEmpty ? d.commands : caps.commands,
+    ),
+  );
+
+  /// The session's commands changed (a skill was added, the list arrived late).
+  Future<void> learnCommands(List<AgentCommand> commands) => _update(
+    (d) => AgentChatDefaults(
+      model: d.model,
+      mode: d.mode,
+      effort: d.effort,
+      learned: d.learned,
+      models: d.models,
+      modes: d.modes,
+      efforts: d.efforts,
+      images: d.images,
+      commands: commands,
     ),
   );
 

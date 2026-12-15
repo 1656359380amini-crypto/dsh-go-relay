@@ -532,8 +532,16 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
       ref.read(agentBackendsProvider).value?.backends.where((b) => b.id == backendId).firstOrNull?.label ?? backendId;
 
   /// The palette ([agentSlashCommands]): the App's rows, then the agent's own.
-  List<SlashCommand> _commandsOf(AgentChatView view) =>
-      agentSlashCommands(context.l10n, view, agent: _label(view.backendId));
+  /// While no session is running (a new chat, or one asleep) the agent's own
+  /// are the ones its last session listed; picking one starts the session
+  /// with it, and the agent reads it as it would any typed command.
+  List<SlashCommand> _commandsOf(AgentChatView view) {
+    final caps = view.capabilities;
+    final shown = caps.commands.isNotEmpty
+        ? view
+        : view.withCapabilities(caps.copyWith(commands: ref.read(agentChatDefaultsProvider(view.backendId)).commands));
+    return agentSlashCommands(context.l10n, shown, agent: _label(view.backendId));
+  }
 
   /// Whether `/login` runs the agent's own sign-in in the session; else it
   /// opens the sign-in page. Before a session opens, the Host's list says.
@@ -739,6 +747,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     // A conversation whose log is on its way is not a new chat: the place
     // waits for it, as DSH's list does while a session loads.
     final awaited = empty && (view.loading || view.saved != null);
+    ref.watch(agentChatDefaultsProvider(view.backendId).select((defaults) => defaults.commands));
     final commands = _commandsOf(view);
     final palette = _fullscreenDraft || !connected ? null : _palette(commands);
     final activity = _activityOf(view);
