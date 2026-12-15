@@ -63,7 +63,7 @@ const _common = [
   'google',
   'openrouter',
   'kimi-coding',
-  'moonshot',
+  'moonshotai',
   'zai',
   'minimax',
   'xai',
@@ -128,9 +128,12 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
       });
     } on DshException catch (error) {
       if (!mounted || quiet) return;
+      // Not installed on the Host: the page says so in its own words.
+      final absent = error is DshRemoteException && error.code == 'agent-backends/not-installed';
       setState(() {
         _checking = false;
-        _checkError = error.message;
+        _view = absent ? null : _view;
+        _checkError = absent ? null : error.message;
       });
     }
   }
@@ -255,7 +258,7 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
                     : const AnimatedStatusDot(tone: StatusTone.ok, size: 8),
                 chevron: false,
                 // What an environment variable on the Host supplies is not the App's to remove.
-                onTap: idle && provider.via != null ? () => unawaited(_disconnect(provider)) : null,
+                onTap: idle && provider.source == 'stored' ? () => unawaited(_disconnect(provider)) : null,
               ),
           ],
         ),
@@ -316,13 +319,12 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
   }
 
   /// How a connected service is connected, in a few words.
-  static String _how(L10n l10n, AgentAuthProvider provider) => switch (provider.via) {
-    'oauth' => l10n.agentProvidersViaAccount,
-    'api_key' => 'API Key',
-    _ => switch (provider.source) {
-      final source? when source.isNotEmpty => l10n.agentProvidersFromHost(source),
-      _ => l10n.agentProvidersViaHost,
-    },
+  static String _how(L10n l10n, AgentAuthProvider provider) => switch ((provider.via, provider.source)) {
+    ('oauth', _) => l10n.agentProvidersViaAccount,
+    ('api_key', 'stored') => 'API Key',
+    (_, final source?) when source.isNotEmpty && source != 'stored' => l10n.agentProvidersFromHost(source),
+    ('api_key', _) => 'API Key',
+    _ => l10n.agentProvidersViaHost,
   };
 }
 

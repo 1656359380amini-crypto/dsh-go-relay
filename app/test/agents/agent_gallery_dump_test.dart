@@ -168,7 +168,7 @@ const _piProviders = <Map<String, Object?>>[
     'apiKey': 'DeepSeek API key',
     'state': 'ready',
     'via': 'api_key',
-    'source': 'stored key',
+    'source': 'stored',
   },
   {
     'id': 'github-copilot',
@@ -195,7 +195,7 @@ const _piProviders = <Map<String, Object?>>[
     'state': 'missing',
   },
   {'id': 'mistral', 'name': 'Mistral', 'apiKey': 'Mistral API key', 'state': 'missing'},
-  {'id': 'moonshot', 'name': 'Moonshot AI', 'apiKey': 'Moonshot API key', 'state': 'missing'},
+  {'id': 'moonshotai', 'name': 'Moonshot AI', 'apiKey': 'Moonshot API key', 'state': 'missing'},
   {'id': 'openai', 'name': 'OpenAI', 'apiKey': 'OpenAI API key', 'state': 'missing'},
   {
     'id': 'openai-codex',
