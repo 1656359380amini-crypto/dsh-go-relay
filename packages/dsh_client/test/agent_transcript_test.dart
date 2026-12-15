@@ -370,6 +370,27 @@ void main() {
     );
   });
 
+  test('a queued message that was let go keeps its words until they go out', () {
+    Map<String, Object?> queue(List<String> texts, {List<String> dropped = const []}) => {
+      'type': 'pending.changed',
+      'items': [
+        for (final text in texts) {'id': 'id-$text', 'text': text, 'placement': 'followup'},
+      ],
+      'dropped': dropped,
+    };
+    final transcript = AgentTranscript()
+      ..reset([
+        queue(['a', 'b']),
+        queue(['b'], dropped: ['id-a']),
+        queue([]),
+      ]);
+    expect([for (final q in transcript.queued) (q.text, q.dropped)], [('a', true)]);
+    transcript.apply([
+      {'type': 'user.message', 'id': 'again', 'seq': 9, 'text': 'a'},
+    ]);
+    expect(transcript.queued, isEmpty);
+  });
+
   test('a message between agents is told twice and keeps its text', () {
     Map<String, Object?> told(Map<String, Object?> message) => {
       'type': 'agent.message',

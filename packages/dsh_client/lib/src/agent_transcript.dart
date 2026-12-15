@@ -263,10 +263,7 @@ class AgentTranscript {
   /// The subagents as a tree, each after the one that sent it out, with how
   /// far to indent it. One whose sender is not listed sits at the top.
   List<({AgentLane lane, int indent})> get laneTree {
-    final byAgent = {
-      for (final lane in _lanes.values)
-        ?lane.agentId: lane,
-    };
+    final byAgent = {for (final lane in _lanes.values) ?lane.agentId: lane};
     final children = <AgentLane?, List<AgentLane>>{};
     for (final lane in _lanes.values) {
       final parent = byAgent[lane.parentAgentId];
@@ -440,7 +437,7 @@ class AgentTranscript {
       case 'pending.changed':
         _claimed.addAll(asStringList(event['claimed']));
         final dropped = asStringList(event['dropped']).toSet();
-        _queued = [
+        final items = [
           for (final item in asListOrEmpty(event['items']).map(asMapOrEmpty))
             AgentQueued(
               id: asString(item['id']) ?? '',
@@ -448,6 +445,15 @@ class AgentTranscript {
               placement: asString(item['placement']) ?? 'followup',
               dropped: dropped.contains(item['id']),
             ),
+        ];
+        final waiting = {for (final item in items) item.id};
+        _queued = [
+          // One the backend let go has left its list; it stays here, to be
+          // sent again, until the same words go out.
+          for (final old in _queued)
+            if (!waiting.contains(old.id) && (old.dropped || dropped.contains(old.id)))
+              AgentQueued(id: old.id, text: old.text, placement: old.placement, dropped: true),
+          ...items,
         ];
       case 'assistant.attempt.start':
         _draft(asString(event['attemptId']) ?? '');
@@ -651,6 +657,8 @@ class AgentTranscript {
     final source = asString(event['source']) ?? 'user';
     final seq = _at(event['seq']);
     final text = asString(event['text']) ?? '';
+    // Words that were let go and have now gone out wait no longer.
+    _queued.removeWhere((item) => item.dropped && item.text.trim() == text.trim());
     switch (source) {
       case 'injected' || 'goal' || 'notification':
         return;
