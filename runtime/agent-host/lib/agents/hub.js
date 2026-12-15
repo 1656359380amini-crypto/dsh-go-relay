@@ -55,7 +55,9 @@ const MAX_IMAGES = 200;
 const MAX_QUEUED = 20;
 const IMAGE_EVENTS = new Set(['user.message', 'assistant.message', 'tool.result']);
 // Capabilities the App only needs to know exist.
-const FLAGS = ['permissions', 'questions', 'compact', 'init', 'context', 'tasks', 'account', 'fork', 'rewind'];
+const FLAGS = ['permissions', 'questions', 'compact', 'init', 'context', 'tasks', 'account', 'fork', 'rewind', 'goals', 'subagents', 'rename'];
+// Optional methods of a capability, each its own flag: a session may have one without the other.
+const METHODS = { subagentHistory: ['subagents', 'history'], mcpReconnect: ['mcp', 'reconnect'], mcpToggle: ['mcp', 'toggle'] };
 
 const withTimeout = (promise, ms, fallback) => {
   let timer;
@@ -535,6 +537,7 @@ export class AgentHub {
     const { capabilities } = this.#require(key).session;
     return {
       ...Object.fromEntries(FLAGS.map(name => [name, capabilities[name] !== undefined])),
+      ...Object.fromEntries(Object.entries(METHODS).map(([flag, [name, method]]) => [flag, typeof capabilities[name]?.[method] === 'function'])),
       // Input sent while a turn runs waits for it: Claude and Codex queue it themselves, ACP in this hub.
       queues: true,
       images: imageLimits(capabilities.images?.limits),
@@ -760,8 +763,40 @@ export class AgentHub {
     await this.#capability(key, 'init', 'cannot initialize project instructions').run();
   }
 
-  async contextUsage(key) {
-    return this.#capability(key, 'context', 'does not report context usage').usage('summary');
+  /** `full` adds what the summary leaves out (Claude: prompt sections, files, skills, tools). */
+  async contextUsage(key, detail = 'summary') {
+    return this.#capability(key, 'context', 'does not report context usage').usage(detail);
+  }
+
+  /** `set` (with an objective and optional token budget), `pause`, `resume` or `clear`; the goal comes back as goal events. */
+  async goal(key, action, objective, tokenBudget) {
+    const goals = this.#capability(key, 'goals', 'has no goal');
+    if (action === 'set') await goals.set(objective, tokenBudget === undefined ? undefined : { tokenBudget });
+    else await goals[action]();
+  }
+
+  async stopSubagent(key, agentId) {
+    return this.#capability(key, 'subagents', 'has no subagents').interrupt(agentId);
+  }
+
+  /** A page of one subagent's own transcript (the newest without a window); its images join the session's. */
+  async subagentHistory(key, agentId, window) {
+    const live = this.#require(key);
+    const page = await this.#method(key, 'subagents', 'history', 'cannot read a subagent transcript').history(agentId, window);
+    return { ...page, events: page.events.map(event => this.#relay(live, event)) };
+  }
+
+  async reconnectMcp(key, server) {
+    await this.#method(key, 'mcp', 'reconnect', 'cannot reconnect MCP servers').reconnect(server);
+  }
+
+  async toggleMcp(key, server, enabled) {
+    await this.#method(key, 'mcp', 'toggle', 'cannot turn MCP servers on or off').toggle(server, enabled);
+  }
+
+  /** The new title comes back as a session.title event. */
+  async rename(key, title) {
+    await this.#capability(key, 'rename', 'cannot be renamed').rename(title);
   }
 
   async stopTask(key, taskId) {
@@ -1015,6 +1050,12 @@ export class AgentHub {
   #capability(key, name, lacks) {
     const capability = this.#require(key).session.capabilities[name];
     if (capability === undefined) throw new AgentError('unsupported', `this session ${lacks}`);
+    return capability;
+  }
+
+  #method(key, name, method, lacks) {
+    const capability = this.#require(key).session.capabilities[name];
+    if (typeof capability?.[method] !== 'function') throw new AgentError('unsupported', `this session ${lacks}`);
     return capability;
   }
 

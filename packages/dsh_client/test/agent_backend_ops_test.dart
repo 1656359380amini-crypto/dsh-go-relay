@@ -116,6 +116,80 @@ void main() {
     expect(AgentSessionCapabilities.fromJson({'queues': true}).copyWith(model: 'm').queues, true);
   });
 
+  test('a session flags each control it has; an older Host reads as having none', () {
+    const flags = ['goals', 'subagents', 'subagentHistory', 'mcpReconnect', 'mcpToggle', 'rename', 'fork', 'rewind'];
+    List<bool> read(AgentSessionCapabilities c) =>
+        [c.goals, c.subagents, c.subagentHistory, c.mcpReconnect, c.mcpToggle, c.rename, c.fork, c.rewind];
+    final all = AgentSessionCapabilities.fromJson({for (final flag in flags) flag: true});
+    expect(read(all), List.filled(flags.length, true));
+    expect(read(all.copyWith(mode: 'plan')), List.filled(flags.length, true));
+    expect(read(AgentSessionCapabilities.fromJson({})), List.filled(flags.length, false));
+  });
+
+  test('goals, subagents, MCP servers and the title go up as one op each', () async {
+    final (socket, channel) = fixture();
+    socket.result = {};
+    await channel.setGoal('k1', 'ship it', tokenBudget: 50000);
+    await channel.setGoal('k1', 'ship it');
+    await channel.pauseGoal('k1');
+    await channel.resumeGoal('k1');
+    await channel.clearGoal('k1');
+    await channel.reconnectMcpServer('k1', 'github');
+    await channel.setMcpServerEnabled('k1', 'github', enabled: false);
+    await channel.rename('k1', 'Release prep');
+    socket.result = {'stopped': true};
+    expect(await channel.stopSubagent('k1', 'task1'), true);
+    expect(socket.sent.map((r) => {...r}..remove('id')), [
+      {'op': 'goal', 'key': 'k1', 'action': 'set', 'objective': 'ship it', 'tokenBudget': 50000},
+      {'op': 'goal', 'key': 'k1', 'action': 'set', 'objective': 'ship it'},
+      {'op': 'goal', 'key': 'k1', 'action': 'pause'},
+      {'op': 'goal', 'key': 'k1', 'action': 'resume'},
+      {'op': 'goal', 'key': 'k1', 'action': 'clear'},
+      {'op': 'mcp-reconnect', 'key': 'k1', 'server': 'github'},
+      {'op': 'mcp-toggle', 'key': 'k1', 'server': 'github', 'enabled': false},
+      {'op': 'rename', 'key': 'k1', 'title': 'Release prep'},
+      {'op': 'subagent-stop', 'key': 'k1', 'agentId': 'task1'},
+    ]);
+  });
+
+  test('a subagent transcript pages back from where the last page began', () async {
+    final (socket, channel) = fixture();
+    socket.result = {
+      'events': [{'type': 'assistant.message', 'parentCallId': 'task1', 'text': 'looked'}],
+      'parentAgentId': null, 'uuids': ['u1'], 'hasOlder': true, 'skippedFromStart': 40, 'sourceCursor': 'next',
+    };
+    final newest = await channel.subagentHistory('k1', 'task1');
+    expect((newest.events.single['text'], newest.parentAgentId, newest.hasOlder, newest.skippedFromStart, newest.sourceCursor),
+      ('looked', null, true, 40, 'next'));
+    socket.result = {'events': [], 'hasOlder': false, 'skippedFromStart': 20};
+    final older = await channel.subagentHistory('k1', 'task1', before: newest, count: 20);
+    expect((older.events.length, older.hasOlder, older.sourceCursor), (0, false, null));
+    expect(socket.sent.map((r) => r['window']), [
+      null, {'count': 20, 'skipFromStart': 40, 'sourceCursor': 'next'},
+    ]);
+  });
+
+  test('context usage asks for the full detail only when told, and keeps the summary shape either way', () async {
+    final (socket, channel) = fixture();
+    socket.result = {'used': 10, 'max': 100, 'categories': [{'name': 'Messages', 'tokens': 6, 'kind': 'messages'}]};
+    final summary = await channel.contextUsage('k1');
+    expect((summary.used, summary.max), (10, 100));
+    expect(summary.categories, [(name: 'Messages', tokens: 6)]);
+    expect([...summary.sections, ...summary.files, ...summary.skills, ...summary.tools], isEmpty);
+    socket.result = {
+      'used': 10, 'categories': [],
+      'sections': [{'name': 'Tone', 'tokens': 2}], 'files': [{'path': '/work/CLAUDE.md', 'tokens': 4}],
+      'skills': [{'name': 'review', 'tokens': 1}],
+      'tools': [{'name': 'Read', 'tokens': 3}, {'name': 'search', 'tokens': 5, 'server': 'github'}],
+    };
+    final full = await channel.contextUsage('k1', full: true);
+    expect(full.sections, [(name: 'Tone', tokens: 2)]);
+    expect(full.files, [(path: '/work/CLAUDE.md', tokens: 4)]);
+    expect(full.skills, [(name: 'review', tokens: 1)]);
+    expect(full.tools, [(name: 'Read', tokens: 3, server: null), (name: 'search', tokens: 5, server: 'github')]);
+    expect(socket.sent.map((r) => r['detail']), [null, 'full']);
+  });
+
   test('a session that takes pictures says how many and how large; they go up as base64 with the input', () async {
     final caps = AgentSessionCapabilities.fromJson({
       'images': {

@@ -364,3 +364,31 @@ class AgentInventory {
   /// that does not exist yet is created by saving it.
   final List<({String path, String scope, bool exists})> instructionFiles;
 }
+
+/// A page of one subagent's own transcript, oldest first: the same lane
+/// events (`parentCallId` set) live traffic carries. Pass it back as
+/// `before` for the page older than it.
+class AgentSubagentPage {
+  const AgentSubagentPage({this.events = const [], this.parentAgentId, this.hasOlder = false, this.skippedFromStart = 0,
+    this.sourceCursor});
+
+  factory AgentSubagentPage.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return AgentSubagentPage(
+      events: asListOrEmpty(map['events']).map(asMapOrEmpty).toList(growable: false),
+      parentAgentId: asString(map['parentAgentId']), hasOlder: asBool(map['hasOlder']) ?? false,
+      skippedFromStart: asInt(map['skippedFromStart']) ?? 0, sourceCursor: asString(map['sourceCursor']),
+    );
+  }
+
+  final List<JsonMap> events;
+
+  /// The subagent that started this one; null for one the main thread started.
+  final String? parentAgentId;
+  final bool hasOlder;
+
+  /// Where the next older page ends: a message count (Claude) or the
+  /// backend's own cursor (Codex).
+  final int skippedFromStart;
+  final String? sourceCursor;
+}

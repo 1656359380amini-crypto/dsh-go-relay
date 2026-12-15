@@ -453,6 +453,27 @@ Claude 和 Codex 自己排队：回合进行中收到的 `followup` / `steer` �
 
 `open` / `attach` / `capabilities` 的能力里 `queues: true` 表示回合中发送的输入会排队而不是被拒；本主机上所有后端都为 true。旧主机没有这个字段，客户端按 false 处理。
 
+## 外部 Agent 会话控制：目标、子代理、MCP、改名
+
+以下操作都只接受 live 会话的 `key`，后端会话没有对应能力时回 `unsupported`，参数不合规回 `bad-request`，都不重试。`capabilities`（以及 `open` / `attach` 快照）用布尔值标出哪些可用，客户端只在为 true 时显示对应控件；旧主机没有这些字段，按 false 处理。
+
+| op | 参数 | result | 能力标志 |
+|---|---|---|---|
+| `goal` | `{key,action:'set',objective,tokenBudget?}`；`{key,action:'pause'\|'resume'\|'clear'}` | `{}`；目标变化由后端的 `goal.change` 事件报告 | `goals`（Codex） |
+| `subagent-stop` | `{key,agentId}` | `{stopped:boolean}`；false 表示后端不认得这个 id | `subagents`（Claude、Codex） |
+| `subagent-history` | `{key,agentId,window?:{count,skipFromStart,sourceCursor?}}` | `{events,parentAgentId,uuids,hasOlder,skippedFromStart,sourceCursor?}` | `subagentHistory` |
+| `context` | `{key,detail?:'summary'\|'full'}` | `{used,max?,categories,sections?,files?,skills?,tools?}` | `context`（已有） |
+| `mcp-reconnect` | `{key,server}` | `{}` | `mcpReconnect`（Claude 按名重连；Codex 重载全部服务器） |
+| `mcp-toggle` | `{key,server,enabled:boolean}` | `{}` | `mcpToggle`（Claude） |
+| `rename` | `{key,title}` | `{}`；新标题由 `session.title` 事件报告 | `rename` |
+
+- `goal`：`objective` 去掉空白后不能为空，最长 64 KiB；`tokenBudget` 省略或为正整数。
+- `subagent-history`：不带 `window` 取最新一页；往前翻时把上一页的 `skippedFromStart`、`sourceCursor` 原样带回，`count` 是想要的条数（正整数）。Claude 按 `count` / `skipFromStart` 从磁盘记录切片，Codex 只认 `sourceCursor`。`events` 与实时子代理事件同一口径（带 `parentCallId`），图片换成描述并登记到该会话，可用图片路由读取。整页超过通道单帧上限回 `subagent-history-too-large`。
+- `context`：省略 `detail` 等于 `summary`，结果形状不变；`full` 时后端能分项的（Claude）多带 `sections:[{name,tokens}]`、`files:[{path,tokens}]`、`skills:[{name,tokens}]`、`tools:[{name,tokens,server?}]`，不能分项的照常只回摘要。
+- `rename`：`title` 去掉空白后不能为空，最长 1024 字符。
+
+能力里另有 `fork`、`rewind` 两个布尔值，只表示后端有此能力；主机还没有对应操作。
+
 ## 外部 Agent 会话费用
 
 `GET /dsh-go/v1/agent-backends` 的 `live` 列表、channel 的 `list.live`、`open` / `attach` 快照和 `events` 信封都携带 `cost`：没有收到费用报告时为 `null`，否则为公开 `CostReport` 的完整 `{amount,currency,source}`。`amount` 保留原值（含 0 和有限负值），`currency` 保留后端单位，不默认 USD；`source` 为 `backend` 或 `estimate`。客户端应整份替换报告，不把累计金额再次相加；旧主机省略该字段也表示未知。
