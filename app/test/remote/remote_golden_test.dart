@@ -22,7 +22,6 @@ import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../shell/golden_harness.dart';
 import 'support/fake_relay.dart';
@@ -87,8 +86,6 @@ List<Override> _remote({
 ];
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
-
   goldenBoth('remote_signed_in', () => const RemoteScreen(), overrides: _remote);
 
   goldenBoth(

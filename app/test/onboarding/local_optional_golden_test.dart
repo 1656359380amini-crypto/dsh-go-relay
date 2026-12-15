@@ -22,7 +22,6 @@ import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../remote/support/fake_relay.dart';
 import '../remote/support/fake_ssh.dart';
@@ -127,8 +126,6 @@ void _light(String name, Widget Function() home, List<Override> Function() overr
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
-
   goldenBoth('runtime_choice', _choice, overrides: _missing);
   _english('runtime_choice', _choice, _missing);
   _light('runtime_choice_small', _choice, () => _missing(phone: smallPhone));
