@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 import {createServer} from 'node:http';
+import {fileURLToPath} from 'node:url';
 import {connect} from 'node:net';
 import {test} from 'node:test';
 import {apply} from '../bridge/dsh-go-bridge/lib/index.js';
 import {withSources} from './plugin-config-source-fixture.mjs';
 
-async function fixture(t, {connection = true, guardRoutes = false, rejection, graph, entries, admit = false} = {}) {
+async function fixture(t, {connection = true, guardRoutes = false, rejection, graph, entries, admit = false, services = {}} = {}) {
   const dispose = [];
   const editor = {canWrite: () => true, entries: () => entries};
   const webServer = {
@@ -24,7 +25,7 @@ async function fixture(t, {connection = true, guardRoutes = false, rejection, gr
   };
   webServer.register({kind: 'exact', path: '/fixture-route', handler(_req, res) { res.end('fixture'); }});
   const ctx = {
-    webServer, logger: {warn() {}}, on() {}, provide() {},
+    webServer, logger: {warn() {}, error() {}}, on() {}, provide(name, value) { services[name] = value; },
     get(name) {
       if (name === 'connection' && connection) return admit
         ? {admit: () => rejection === undefined ? {peer: {principal: {kind: 'owner'}}} : {rejection}}
@@ -32,6 +33,7 @@ async function fixture(t, {connection = true, guardRoutes = false, rejection, gr
       if (name === 'clientModules' && graph) return {graph};
       if (name === 'configEditor' && entries) return editor;
       if (name === 'loader' && entries) return {entries: () => entries};
+      return services[name];
     },
     effect(fn) { const stop = fn(); if (typeof stop === 'function') dispose.push(stop); },
     inject(deps, fn) { if (deps.every(name => (ctx.get(name) ?? ctx[name]) !== undefined)) fn(ctx); },
@@ -241,6 +243,26 @@ test('capabilities HEAD returns GET metadata without a response body', async t =
   for (const name of ['content-type', 'content-length', 'cache-control', 'x-content-type-options']) {
     assert.equal(head.headers.get(name), get.headers.get(name), name);
   }
+});
+
+test('host-terminal is advertised only with the engine helpers and a live configured PTY provider', async t => {
+  const controller = {}, subprocess = {capabilities: {pty: true}, spawnTerminal() { assert.fail('capability lookup must not allocate a PTY'); }};
+  const fiber = {state: 2, config: {maxTerminals: 999}, effectiveConfig: {maxTerminals: 1},
+    provisions: new Set([{name: 'terminalController', value: controller}])};
+  fiber.ctx = {fiber};
+  const host = (subprocess, installAnchor) => fixture(t, {services: {
+    terminalController: controller, loader: {entries: () => [{fiber}]}, subprocess, fs: {}, workingDirectory: {}, profileContext: {installAnchor},
+  }});
+  const capabilities = async request => (await request('/dsh-go/v1/capabilities')).body.capabilities;
+  const anchor = fileURLToPath(new URL('./fixtures/host-terminal-engine/package.json', import.meta.url));
+  const ohos = await host({capabilities: {pty: false}}, anchor);
+  assert.equal((await capabilities(ohos)).includes('host-terminal'), false, 'the OHOS provider explicitly declares no PTY');
+  const request = await host(subprocess, anchor);
+  for (const deadline = Date.now() + 3000; !(await capabilities(request)).includes('host-terminal');) {
+    assert.ok(Date.now() < deadline, 'the engine helpers did not load');
+  }
+  fiber.state = 0;
+  assert.equal((await capabilities(request)).includes('host-terminal'), false, 'unloaded effective config is historical');
 });
 
 test('Connection admit authenticates bridge routes without requestRejection', async t => {

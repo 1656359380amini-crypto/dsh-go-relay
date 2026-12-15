@@ -17,7 +17,7 @@
 }
 ```
 
-`bridge` 由桥的 package.json 提供，示例值不是兼容门槛。能力列表为当前实现的固定声明；新增名字可以被旧客户端忽略，已有名字不改变含义。缺少协议响应与 `capabilities: []` 不同：前者是旧桥或无法协商，后者明确没有宣告能力。
+`bridge` 由桥的 package.json 提供，示例值不是兼容门槛。既有协议族是当前实现的固定声明；`host-terminal` 仅在桥的执行依赖与有效终端配置就绪时追加。新增名字可以被旧客户端忽略，已有名字不改变含义。缺少协议响应与 `capabilities: []` 不同：前者是旧桥或无法协商，后者明确没有宣告能力。
 
 | 能力 | 已实现的路由家族 |
 |---|---|
@@ -36,8 +36,105 @@
 | `speech` | `/speech`、`/speech/tts`、`/speech/asr` |
 | `exec-hosts` | GET/HEAD `/exec-hosts`；WS `/exec-hosts/channel` 还要求本机 App 通道已启用 |
 | `agent-backends` | GET/HEAD `/agent-backends`、`/agent-backends/sessions`、`/agent-backends/image`；WS `/agent-backends/channel`；正式 Remote `agentBackends/call`、`agentBackends/watch`、`agentBackends/image` |
+| `host-terminal` | 桥的 `hostTerminal/*` Gateway 端点；仅当前 Host 池可用时声明，见[主机终端](#主机终端) |
 
 能力只说明协议代码存在。删除前必须重新读取 `/sessions/deletion` 并取得 `supported: true`；回忆、signals、媒体与文件继续检查其既有运行状态、用户同意、归属和当前代次。固定列表既不授权删除，也不表示已经启用任何插件。GET 与 HEAD 都走已有 Connection 认证和 Host/Origin 守卫，响应 `Cache-Control: no-store`；其他方法是 405 `method-not-allowed`。
+
+## 主机终端
+
+桥的 `hostTerminal/*` 创建由 Host 持有的终端，不创建 DSH 会话或激活 Agent。会话终端仍走引擎的 `terminal/*`，两者配额互不相干。Host 池的上限是当前 terminalController 有效配置里的 `maxTerminals`（只读），空闲回收沿用同一套 TerminalRetention 规则。
+
+终端的屏幕、回收和 shell 解析（BrowserTerminal、TerminalRetention、resolveShell、discoverShells）在运行时从本机引擎加载：`profileContext.installAnchor` 经 `createRequire` 解析 `@deepseek-ai/dsh-api-terminal-controller/src/*`，桥里不带引擎代码（`lib/terminals/engine.js`）。这个包只以 TypeScript 发布这几个导出，Node 不对 node_modules 里的文件去类型，所以导入期间挂一个只认该包 `src/` 目录的 load 钩子，用 `stripTypeScriptTypes` 转译，导完即撤。加载失败或导出不全时不发布 Host 池，能力就是关闭的；这个判断只在 `terminals/mount.js` 一处。引擎的 subprocess 公开声明 `pty:false`（OHOS）时同样不报能力。独立 agent-host 不挂这套服务。
+
+### 能力发现
+
+- 直连 HTTP：`GET /dsh-go/v1/capabilities` 的 `capabilities` 数组里有字符串 `host-terminal` 才可用；它随运行状态增减，不是固定声明。
+- Relay：调 unary `hostTerminal/capabilities`，得到 `{"hostTerminal":true}` 或 `{"hostTerminal":false}`。旧 Host 没放行这个端点时会得到 `METHOD_NOT_ALLOWED` / `gateway/invocation-unavailable`，按不支持处理。
+- Relay 需要放行的十个端点：`hostTerminal/capabilities`、`environment`、`list`、`create`、`write`、`resize`、`rename`、`close` 是 unary；`hostTerminal/retain`、`hostTerminal/follow` 是 stream。
+
+能力为真不保证某个目录、shell 或 PTY 一定能分配，create 时的 I/O 错误照常返回。
+
+### 端点
+
+所有端点都要求当前 invocation 的 peer 是未撤销的 owner，否则 `owner-required`；请求里的身份字段不算数。参数形状与对应的 `terminal/*` 相同、去掉会话参数；只有 create 包在 `request` 里。池不可用时，除 capabilities 外都返回 `terminal/unavailable`。
+
+| 端点 | 请求 args | 成功结果 |
+|---|---|---|
+| `hostTerminal/capabilities` | `{}` | `{"hostTerminal":true}` |
+| `hostTerminal/environment` | `{}` | `{"cwd":"/home/user","maxInputBytes":65536,"maxBufferedBytes":2097152,"maxCols":500,"maxRows":200,"scrollback":1000}` |
+| `hostTerminal/list` | `{}` | info 数组，空池为 `[]` |
+| `hostTerminal/create` | `{"request":{"id":"host-1","cols":80,"rows":24,"cwd":"/home/user/My Project","initialInput":"claude --resume"}}` | info |
+| `hostTerminal/retain`（流） | `{"id":"host-1"}` | 首帧 `{"type":"retained"}`，之后保持到取消或终端关闭 |
+| `hostTerminal/follow`（流） | `{"id":"host-1","attachmentId":"window-1"}` | snapshot，然后 output / state 帧 |
+| `hostTerminal/write` | `{"id":"host-1","attachmentId":"window-1","data":"ls\r"}` | 无值；终端确认收下后才返回 |
+| `hostTerminal/resize` | `{"id":"host-1","attachmentId":"window-1","cols":100,"rows":30}` | 无值；尺寸改好后才返回 |
+| `hostTerminal/rename` | `{"id":"host-1","title":"构建"}` | 无值 |
+| `hostTerminal/close` | `{"id":"host-1"}` | 无值；进程结束、清理完才返回 |
+
+info：
+
+```json
+{
+  "id": "host-1",
+  "shell": {"path": "/bin/bash", "name": "bash", "args": []},
+  "title": "bash",
+  "cwd": "/home/user/My Project",
+  "cols": 80, "rows": 24,
+  "state": "running", "exitCode": null,
+  "origin": "user", "control": "user"
+}
+```
+
+`state` 是 `running`、`exited` 或 `failed`；分配到 PTY 后初始化失败的记录以 `failed` 和 `error` 字段留在 list 里，直到清理完成。
+
+create 的参数：
+
+- `id` 必填，`^[\w-]{1,128}$`，由客户端生成。同一个 id 的终端还在时再次 create 返回同一个终端的 info，不新开 shell，也不再投送 initialInput。已经 close 的 id 在桥的这次生命周期里不能再用（`terminal/unavailable`）。
+- `cols` 2～`maxCols`、`rows` 1～`maxRows`，整数。
+- `cwd` 可省略，省略时用 workingDirectory 的默认目录；相对路径以默认目录为基准。不存在或不是目录返回 `bad-request`，不分配 PTY，同一 id 之后可以再试。
+- `initialInput` 可省略，只能是一行：含 `\r` 或 `\n` 返回 `bad-request`，UTF-8 超过 `maxInputBytes` 也是 `bad-request`。
+- `shellPath` 可省略，须是主机 shell 列表里的一项，否则 `bad-request`。不接受自定义环境变量。
+
+initialInput 的投送：create 在 PTY 分配好后就返回，不等预填。终端出现第一段非空输出（通常是提示符）并画到屏幕上之后，桥把 initialInput 原样写入一次，不补回车，所以它停在命令行上等用户按回车。终端一直没有输出就一直不投送，没有超时补投。一旦开始写，无论成败都不会再写第二次：重连、新的 follow、同 id 的 create 都不会重发；写失败只记日志。用户在预填之前打的字照常写入；预填开始之后的输入排在它后面。
+
+### follow 的帧
+
+每次 follow 先收到一帧完整 snapshot：
+
+```json
+{
+  "type": "snapshot",
+  "sequence": 0,
+  "screen": "",
+  "writable": true,
+  "info": {"id": "host-1", "...": "...", "controllerId": "window-1"}
+}
+```
+
+之后是：
+
+- `{"type":"output","sequence":1,"data":"$ "}`：`sequence` 在这条流里递增，`data` 是原始终端字节（含转义序列）。
+- `{"type":"state","writable":false,"info":{...}}`：控制权或进程状态变化时发出，没有 `sequence`。
+
+`attachmentId` 由客户端生成，`^[\w:-]{1,256}$`，代表一个窗口；同一个 attachmentId 已有活动的 follow 时再开返回 `bad-request`。最新的 follow 拿到输入控制：它的 snapshot/state 里 `writable` 为 true，`info.controllerId` 等于它自己的 attachmentId；旧的 follow 收到 `writable:false` 的 state 帧（不带 controllerId），继续收输出。write/resize 必须带当前有控制权的 attachmentId。进程结束时会收到 `info.state` 为 `exited`、带 `exitCode` 的 state 帧；close 后流正常结束。
+
+write/resize 按 attachment 依次交给终端，终端确认后 unary 才返回；确认不作为帧转发。错误：
+
+- `terminal/control-unavailable`，`details.reason` 为 `read-only`（不是当前控制者）或 `not-running`（进程已结束）。
+- `bad-request`：`data` 超过 `maxInputBytes`、尺寸越界，或这个 attachment 未确认的输入超过 `maxBufferedBytes`（此时该 follow 也会被结束）。
+- `terminal/unavailable`：attachment 在确认前断开。输入可能已经执行，也可能没有；客户端不能自动重发，应重新 follow 看屏幕。
+
+follow 断开只结束这个观察者，终端继续存在；新的 attachmentId 不会重开 shell，也不会再投送 initialInput。
+
+### 池与回收
+
+满额时 create 返回：
+
+```json
+{"code": "terminal/limit-reached", "message": "Host terminal limit reached", "details": {"limit": 8}}
+```
+
+在途分配和清理失败的终端都占名额，清理成功才归还。有 follow 或 retain 时不回收；都没有时按引擎的 `unattendedTimeoutMs` 和连续空闲观察回收，`0` 表示不自动回收。依赖或配置失效时撤下能力；旧池清理没成功时不会发布新的空池。
 
 ## 外部 Agent 的 Remote 通道
 

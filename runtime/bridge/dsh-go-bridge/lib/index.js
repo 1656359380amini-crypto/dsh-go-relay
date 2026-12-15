@@ -39,6 +39,7 @@ import { EXEC_HOST_CHANNEL_PATH } from './exec-hosts/channel.js';
 import { createExecHostRoutes } from './exec-hosts/routes.js';
 import { AGENTS_CHANNEL_PATH, AGENTS_ROOT, createAgentRoutes } from './agents/routes.js';
 import { mountAgentHost } from './agents/remote.js';
+import { mountHostTerminals } from './terminals/mount.js';
 import { createDshAsk } from './agents/dsh-ask.js';
 
 export const name = "dsh-go-bridge";
@@ -346,6 +347,7 @@ export function apply(ctx, config) {
   const ask = createDshAsk(() => ctx.get('sessionController'));
   ctx.effect(() => () => ask.close(), 'dsh-go-bridge: ask_dsh');
   const agentHost = mountAgentHost(ctx, { mcpServers: async (cwd, key) => [await ask.server(cwd, key)] });
+  const hostTerminals = mountHostTerminals(ctx);
   ctx.inject(['sessionController'], () => {
     void ask.publish().catch(error => ctx.logger?.warn?.(`ask_dsh discovery unavailable (${error?.code ?? 'failed'})`));
   });
@@ -610,7 +612,7 @@ export function apply(ctx, config) {
       if (path.startsWith(`${PREFIX}/v1/`) && await nativeRoutes.handle(req, res, path, url)) return;
       if (path === `${PREFIX}/v1/capabilities`) {
         if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: { code: "method-not-allowed", message: "method not allowed" } });
-        return send(res, 200, { v: 1, bridge: VERSION, capabilities: CAPABILITIES });
+        return send(res, 200, { v: 1, bridge: VERSION, capabilities: hostTerminals.available() ? [...CAPABILITIES, 'host-terminal'] : CAPABILITIES });
       }
       if (path === `${PREFIX}/v1/inventory`) {
         if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: { code: "method-not-allowed", message: "method not allowed" } });
