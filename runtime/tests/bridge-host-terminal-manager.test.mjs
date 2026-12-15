@@ -1,8 +1,14 @@
-// Real terminal screen/retention helpers with controlled public providers.
-// Paths are provider-owned strings; these tests do not run a PTY or Windows.
+// The installed engine's terminal screen/retention helpers with controlled
+// public providers. Paths are provider-owned strings; no PTY or Windows runs.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { join } from 'node:path';
+import { test as nodeTest } from 'node:test';
+import { loadTerminalEngine } from '../bridge/dsh-go-bridge/lib/terminals/engine.js';
 import { createHostTerminalManager } from '../bridge/dsh-go-bridge/lib/terminals/host-manager.js';
+
+const prefix = process.env.DSH_PREFIX;
+const engine = prefix && await loadTerminalEngine(join(prefix, 'node_modules/@deepseek-ai/dsh/package.json'));
+const test = (name, run) => nodeTest(name, { skip: !prefix && 'requires the installed 0.3 runtime at DSH_PREFIX' }, run);
 
 class Queue {
   items = [];
@@ -84,7 +90,7 @@ function fixture(t, options = {}) {
     },
   };
   const manager = createHostTerminalManager({
-    subprocess, fs, workingDirectory: { defaultDirectory: '/default dir' },
+    engine, subprocess, fs, workingDirectory: { defaultDirectory: '/default dir' },
     config: () => config, onError: error => errors.push(error), closedIds: options.closedIds,
   });
   const attachments = [];
@@ -238,11 +244,12 @@ test('one Host pool counts pending and failed cleanup until successful close, th
 });
 
 test('an active follow holds an idle terminal; detachment resumes the existing idle policy', async t => {
-  const f = fixture(t, { idle: true, config: { unattendedTimeoutMs: 20 } });
+  // Polls stay coarser than Windows' ~16 ms timer so consecutive idle readings count.
+  const f = fixture(t, { idle: true, config: { unattendedTimeoutMs: 60, activityPollIntervalMs: 25 } });
   await f.create();
   const view = f.attach();
   assert.equal((await view.stream.next()).value.type, 'snapshot');
-  await new Promise(resolve => setTimeout(resolve, 65));
+  await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(f.handles[0].attempts, 0);
   view.abort.abort(); await view.stream.return();
   await until(() => f.manager.list().length === 0);

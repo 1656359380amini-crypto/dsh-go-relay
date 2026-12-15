@@ -1,5 +1,3 @@
-import { BrowserTerminal, TerminalRetention, resolveShell, discoverShells } from '../vendor/terminal-helper/terminal-helper.mjs';
-
 const failure = (code, message, details = {}, cause) => Object.assign(new Error(message, { cause }), {
   code, isDSHRemoteError: true, details,
 });
@@ -34,9 +32,11 @@ async function* appliedOutput(output, applied) {
 }
 
 /** One Host lifetime; services must belong to the same execution world.
- * config reads the existing TerminalController's effective configuration.
+ * config reads the existing TerminalController's effective configuration;
+ * engine holds the running engine's terminal helpers (see engine.js).
  */
-export function createHostTerminalManager({ subprocess, fs, workingDirectory, config: readConfig, onError, closedIds = new Set() }) {
+export function createHostTerminalManager({ engine, subprocess, fs, workingDirectory, config: readConfig, onError, closedIds = new Set() }) {
+  const { BrowserTerminal, TerminalRetention, resolveShell, discoverShells } = engine;
   const records = new Map(), lifetime = new AbortController();
   let disposal;
 

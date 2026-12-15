@@ -1,8 +1,14 @@
-// The real screen/input helper over a controlled provider. These tests do not
-// exercise a live Gateway, Relay allowlist, native PTY, or account.
+// The installed engine's screen/input helper over a controlled provider. These
+// tests do not exercise a live Gateway, Relay allowlist, native PTY, or account.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import test from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { loadTerminalEngine } from '../bridge/dsh-go-bridge/lib/terminals/engine.js';
+
+const prefix = process.env.DSH_PREFIX;
+const engine = prefix && await loadTerminalEngine(join(prefix, 'node_modules/@deepseek-ai/dsh/package.json'));
+const test = (name, run) => nodeTest(name, { skip: !prefix && 'requires the installed 0.3 runtime at DSH_PREFIX' }, run);
 
 const load = () => import('../bridge/dsh-go-bridge/lib/terminals/remote.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -14,7 +20,7 @@ const context = (kind = 'owner') => {
 
 async function fixture(t, { maxBufferedBytes = 4096 } = {}) {
   const { createHostTerminalRemote } = await load();
-  const { BrowserTerminal } = await import('../bridge/dsh-go-bridge/lib/vendor/terminal-helper/terminal-helper.mjs');
+  const { BrowserTerminal } = engine;
   const output = new PassThrough(), done = gate(), entered = gate(), released = gate(), writes = [];
   const configuration = { maxInputBytes: 4096, maxBufferedBytes, maxCols: 200, maxRows: 80, scrollback: 50 };
   const info = { id: 'term-1', title: 'shell', shell: { path: '/shell', args: [], name: 'shell' },

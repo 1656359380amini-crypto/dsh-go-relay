@@ -1,8 +1,16 @@
-// Actual Host manager and screen helpers; dependency transitions are controlled
-// public Context callbacks, not a complete Cordis engine or a native PTY.
+// Actual Host manager and the installed engine's screen helpers; dependency
+// transitions are controlled public Context callbacks, not a complete Cordis
+// engine or a native PTY.
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { loadTerminalEngine } from '../bridge/dsh-go-bridge/lib/terminals/engine.js';
 import { mountHostTerminals } from '../bridge/dsh-go-bridge/lib/terminals/mount.js';
+
+const prefix = process.env.DSH_PREFIX;
+const installAnchor = prefix && join(prefix, 'node_modules/@deepseek-ai/dsh/package.json');
+const fixtureAnchor = resolve(import.meta.dirname, 'fixtures/host-terminal-engine/package.json');
 
 const policy = {
   shell: {path: 'controlled-shell', name: 'controlled shell', args: []}, shellCandidates: [],
@@ -10,7 +18,13 @@ const policy = {
   maxInputBytes: 4096, maxBufferedBytes: 65536, disposeGraceMs: 50,
   unattendedTimeoutMs: 0, activityPollIntervalMs: 5, cleanupRetryMs: 10000,
 };
-const tick = () => new Promise(resolve => setImmediate(resolve));
+async function until(check) {
+  const end = performance.now() + 5000;
+  while (!check()) {
+    assert.ok(performance.now() < end, 'Host terminals did not settle');
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+}
 
 function fixture(t) {
   const services = {}, scopes = [], handles = [];
@@ -18,6 +32,7 @@ function fixture(t) {
   const root = {
     invocation: {peer: {principal: {kind: 'owner'}, signal: new AbortController().signal}},
     logger: {error() {}},
+    get(name) { if (name === 'profileContext') return {installAnchor}; },
     provide(name, value) { services[name] = value; },
     effect() {},
     inject(names, callback) { if (names.includes('terminalController')) injectOwner = callback; },
@@ -72,8 +87,18 @@ function fixture(t) {
   };
 }
 
-test('dependency replacement joins failed cleanup and retains closed Host identities', async t => {
+test('the engine loader transpiles the install\'s public terminal sources, or yields nothing', async () => {
+  const engine = await loadTerminalEngine(fixtureAnchor);
+  assert.deepEqual(Object.keys(engine).sort(), ['BrowserTerminal', 'TerminalRetention', 'discoverShells', 'resolveShell']);
+  assert.equal(new engine.TerminalRetention({unattendedTimeoutMs: 0}).policy.unattendedTimeoutMs, 0);
+  assert.equal(await loadTerminalEngine(join(tmpdir(), 'no-engine', 'package.json')), undefined);
+});
+
+test('dependency replacement joins failed cleanup and retains closed Host identities', {
+  skip: !prefix && 'requires the installed 0.3 runtime at DSH_PREFIX',
+}, async t => {
   const f = fixture(t), first = f.activate();
+  await until(() => f.remote.capabilities().hostTerminal);
   const create = id => f.remote.create({id, cols: 80, rows: 24});
   await create('original');
   const old = f.handles[0];
@@ -92,7 +117,7 @@ test('dependency replacement joins failed cleanup and retains closed Host identi
   assert.equal(f.remote.capabilities().hostTerminal, false);
 
   const replacement = f.activate();
-  await tick();
+  await until(() => f.remote.capabilities().hostTerminal);
   assert.equal(f.remote.capabilities().hostTerminal, true);
   await assert.rejects(create('original'), {code: 'terminal/unavailable'});
   assert.equal(replacement.spawned.length, 0, 'retrying an old identity cannot allocate in the replacement pool');

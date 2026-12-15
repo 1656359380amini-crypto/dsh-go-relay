@@ -1,3 +1,4 @@
+import { loadTerminalEngine } from './engine.js';
 import { createHostTerminalManager } from './host-manager.js';
 import { createHostTerminalRemote, HOST_TERMINAL_REMOTE_METADATA } from './remote.js';
 
@@ -21,10 +22,9 @@ function configuration(ctx) {
 
 export function mountHostTerminals(ctx) {
   const closedIds = new Set();
-  let current, previous, disposed = false;
+  let current, previous, engine, disposed = false;
   const onError = error => ctx.logger.error('Host terminal operation failed', error);
-  const available = () => !disposed && current?.active === true &&
-    current.ctx.get('subprocess').capabilities?.pty !== false && configuration(current.ctx) !== undefined;
+  const available = () => !disposed && current?.active === true && configuration(current.ctx) !== undefined;
   const getManager = () => {
     if (!available()) throw Object.assign(new Error('Host terminals are unavailable'), {
       code: 'terminal/unavailable', details: {}, isDSHRemoteError: true,
@@ -47,10 +47,13 @@ export function mountHostTerminals(ctx) {
       // A failed terminate retains the previous owner. Replacement services
       // cannot erase its allocations by starting a fresh empty Host pool.
       if (previous) await previous.dispose();
-      if (!binding.active || disposed) return;
       if (scope.get('subprocess').capabilities?.pty === false) return;
+      // The one place that decides whether this engine can host terminals:
+      // without its helpers no manager is published and the capability stays off.
+      const helpers = await (engine ??= loadTerminalEngine(ctx.get('profileContext')?.installAnchor));
+      if (!helpers || !binding.active || disposed) return;
       binding.manager = createHostTerminalManager({
-        subprocess: scope.get('subprocess'), fs: scope.get('fs'), workingDirectory: scope.get('workingDirectory'),
+        engine: helpers, subprocess: scope.get('subprocess'), fs: scope.get('fs'), workingDirectory: scope.get('workingDirectory'),
         config: () => configuration(scope), closedIds, onError,
       });
       previous = binding.manager;
