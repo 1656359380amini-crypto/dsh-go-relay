@@ -45,6 +45,7 @@ import '../../phone/system_actions_page.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../new_chat_options.dart' show effectiveNewChatPermission;
+import '../usage_sheet.dart' show formatPercent;
 
 /// Where a picked attachment comes from.
 enum AttachSource { gallery, camera, files }
@@ -70,6 +71,11 @@ final class CallChoice extends PlusChoice {
   const CallChoice();
 }
 
+/// 「上下文」: what fills this conversation's context.
+final class ContextChoice extends PlusChoice {
+  const ContextChoice();
+}
+
 /// A plugin's tool: the caller runs it, in front of the composer.
 final class NativeToolChoice extends PlusChoice {
   const NativeToolChoice(this.action);
@@ -90,7 +96,7 @@ abstract final class PlusPanelMetrics {
 
 /// The ＋ panel. [files] false (DSH Remote stages no files) leaves 文件 out;
 /// [generate] adds 生成; [call] adds 语音通话; [sessionId] adds 本对话 (a new
-/// chat has no conversation to set yet). [dsh] false (an external agent's
+/// chat has no conversation to set yet), and [contextFraction] its 上下文. [dsh] false (an external agent's
 /// chat) leaves out what only DSH's conversations use: the plugins' tools and
 /// how phone control and system actions confirm.
 Future<PlusChoice?> showPlusPanel(
@@ -99,6 +105,7 @@ Future<PlusChoice?> showPlusPanel(
   bool generate = false,
   bool call = false,
   String? sessionId,
+  double? contextFraction,
   bool dsh = true,
 }) {
   return showAppSheet<PlusChoice>(
@@ -108,7 +115,14 @@ Future<PlusChoice?> showPlusPanel(
       top: false,
       child: SingleChildScrollView(
         child: SheetNavigator(
-          root: (_) => _PlusRoot(files: files, generate: generate, call: call, sessionId: sessionId, dsh: dsh),
+          root: (_) => _PlusRoot(
+            files: files,
+            generate: generate,
+            call: call,
+            sessionId: sessionId,
+            contextFraction: contextFraction,
+            dsh: dsh,
+          ),
         ),
       ),
     ),
@@ -135,6 +149,7 @@ class _PlusRoot extends ConsumerWidget {
     required this.generate,
     required this.call,
     required this.sessionId,
+    required this.contextFraction,
     this.dsh = true,
   });
 
@@ -142,6 +157,7 @@ class _PlusRoot extends ConsumerWidget {
   final bool generate;
   final bool call;
   final String? sessionId;
+  final double? contextFraction;
   final bool dsh;
 
   @override
@@ -173,7 +189,10 @@ class _PlusRoot extends ConsumerWidget {
           ),
         ),
         if (dsh) const _PluginTools(),
-        if (sessionId != null) ...[const SizedBox(height: 16), _ThisChatCard(sessionId: sessionId)],
+        if (sessionId != null || contextFraction != null) ...[
+          const SizedBox(height: 16),
+          _ThisChatCard(sessionId: sessionId, contextFraction: contextFraction),
+        ],
         if (phoneOn) ...[const SizedBox(height: 24), const _PhoneCard()],
         if (dsh &&
             ref.watch(operatingSystemProvider) == 'ohos' &&
@@ -272,29 +291,41 @@ class PlusTile extends StatelessWidget {
   }
 }
 
-/// 本对话: the preset (opens its page) and plan mode.
+/// 本对话: how full the context is, and for a DSH session the preset (opens its
+/// page) and plan mode.
 class _ThisChatCard extends ConsumerWidget {
-  const _ThisChatCard({required this.sessionId});
+  const _ThisChatCard({required this.sessionId, required this.contextFraction});
 
-  final String sessionId;
+  final String? sessionId;
+  final double? contextFraction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final preset = ref.watch(sessionModesProvider(sessionId).select((m) => m.preset));
+    final sessionId = this.sessionId;
+    final preset = sessionId == null ? null : ref.watch(sessionModesProvider(sessionId).select((m) => m.preset));
     return ListPageCard(
       title: l10n.nearbyThisChat,
       margin: const EdgeInsets.symmetric(horizontal: PlusPanelMetrics.side),
       children: [
-        ListPageRow(
-          title: l10n.featuresPermissions,
-          value: switch (preset) {
-            final preset? => permissionName(preset),
-            null => null,
-          },
-          onTap: () => SheetNavigator.of(context).push((_) => SessionPermissionPage(sessionId: sessionId)),
-        ),
-        PlanModeRow(sessionId: sessionId),
+        if (contextFraction case final fraction?)
+          ListPageRow(
+            key: const ValueKey('plus-context'),
+            title: l10n.activityUsageContext,
+            value: formatPercent(fraction),
+            onTap: () => Navigator.pop(context, const ContextChoice()),
+          ),
+        if (sessionId != null) ...[
+          ListPageRow(
+            title: l10n.featuresPermissions,
+            value: switch (preset) {
+              final preset? => permissionName(preset),
+              null => null,
+            },
+            onTap: () => SheetNavigator.of(context).push((_) => SessionPermissionPage(sessionId: sessionId)),
+          ),
+          PlanModeRow(sessionId: sessionId),
+        ],
       ],
     );
   }

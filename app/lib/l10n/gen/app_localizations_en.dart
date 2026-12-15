@@ -5902,6 +5902,17 @@ class L10nEn extends L10n {
   String get chatQueueHint => 'Send after this turn';
 
   @override
+  String get chatDictateMore => 'Keep talking';
+
+  @override
+  String get chatDictateMoreHint => 'Your words go into the draft';
+
+  @override
+  String chatKeyContextSemantics(String percent) {
+    return 'Context $percent used';
+  }
+
+  @override
   String get chatWithdrawnEditable => 'Undone. Edit and send again.';
 
   @override
@@ -34052,7 +34063,7 @@ class L10nEn extends L10n {
   String get viewTipTitleDetails => 'Tap the chat title for changes, files and a terminal';
 
   @override
-  String get viewTipContextRing => 'The ring by Send shows context use — tap it for details';
+  String get viewTipContextRing => 'The ring round Send shows context use — tap + for details';
 
   @override
   String get viewTipDrawerMenu => 'Long-press a chat in the sidebar to pin, rename or archive it';

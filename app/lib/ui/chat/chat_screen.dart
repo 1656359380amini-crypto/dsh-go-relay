@@ -1032,6 +1032,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     return _SendToolbarIntent(
       scope: _draftScope,
       sessionId: sessionId,
+      running: ref.read(chatProvider(sessionId)).running,
       client: client,
       generation: client?.mux.generation,
       readyNumber: client?.mux.lastReadyGenerationNumber,
@@ -1062,11 +1063,37 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     unawaited(_send(mode: mode));
   }
 
-  /// Long-press on send while a turn runs: how this message should land.
+  SendMenuExtras _sendExtras(String? sessionId) {
+    final fraction = sessionId == null ? null : ref.read(sessionUsageProvider(sessionId)).contextFraction;
+    return (
+      onDictate: _voice.available && !_voice.active ? _dictate : null,
+      contextFraction: fraction ?? 0,
+      onContext: fraction == null ? null : () => _openContext(sessionId!),
+    );
+  }
+
+  /// 「接着说」: what is said goes in at the caret.
+  void _dictate() {
+    _dismissSendToolbar();
+    Feel.tick();
+    _focus.unfocus();
+    unawaited(_voice.start());
+  }
+
+  void _openContext(String sessionId) {
+    _dismissSendToolbar();
+    _openUsage(sessionId, ref.read(chatProvider(sessionId)).model);
+  }
+
+  /// Long-press on send: how this message should land while a turn runs, 接着说 and the context.
   Future<void> _sendOptions() async {
     final sessionId = ref.read(currentSessionProvider);
-    final running = sessionId != null && ref.read(chatProvider(sessionId)).running;
-    if (!running) return _send();
+    final extras = _sendExtras(sessionId);
+    if (sessionId == null || !ref.read(chatProvider(sessionId)).running) {
+      // A menu of one is that one; of none, the send itself.
+      if (extras.onDictate == null) return extras.onContext == null ? _send() : extras.onContext!();
+      if (sessionId == null || extras.onContext == null) return _dictate();
+    }
     // The choice belongs to the draft and connection that opened this menu.
     // A surviving sheet or toolbar must not send a newly selected conversation or draft.
     final intent = _captureSendIntent(sessionId);
@@ -1074,7 +1101,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       setState(() => _sendToolbar = intent);
       return;
     }
-    final mode = await showSendModeSheet(context);
+    final mode = await showSendModeSheet(context, modes: intent.running ? allSendModes : const {}, extras: extras);
     if (mode == null || !_matchesSendIntent(intent)) {
       return;
     }
@@ -1167,15 +1194,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       if (previous != next) hostRetired = true;
     });
     try {
+      final sessionId = ref.read(currentSessionProvider);
       final choice = await showPlusPanel(
         context,
         files: canStageFiles(ref.read(activeConnectionProvider).value, ref.read(activeHostProvider)),
-        sessionId: ref.read(currentSessionProvider),
+        sessionId: sessionId,
+        contextFraction: sessionId == null ? null : ref.read(sessionUsageProvider(sessionId)).contextFraction,
         generate: ref.read(mediaPluginProvider) != MediaPluginState.absent,
         call: true,
       );
       if (choice is CallChoice) {
         if (ownsDraft() && mounted) await _startCall(ownsDraft);
+        return;
+      }
+      if (choice is ContextChoice) {
+        if (sessionId != null && ownsDraft() && mounted) _openContext(sessionId);
         return;
       }
       if (choice is GenerateChoice) {
@@ -2148,10 +2181,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     final content = live && !mention ? _slashContent(commands) : null;
                     // The pet steps aside while a panel is up.
                     final sendToolbarOpen =
-                        _sendToolbar != null &&
                         !readOnly &&
                         connected &&
-                        (chat?.running ?? false) &&
+                        _sendToolbar?.running == (chat?.running ?? false) &&
                         AppMotion.dynamicToolbar(context);
                     return PopScope<Object?>(
                       canPop: !editing && content == null && !sendToolbarOpen,
@@ -2373,15 +2405,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                   else
                     PetCover(
                       active:
-                          _sendToolbar != null &&
                           connected &&
-                          (chat?.running ?? false) &&
+                          _sendToolbar?.running == (chat?.running ?? false) &&
                           AppMotion.dynamicToolbar(context),
                       child: ExpandableToolbar(
                         expanded:
-                            _sendToolbar != null &&
                             connected &&
-                            (chat?.running ?? false) &&
+                            _sendToolbar?.running == (chat?.running ?? false) &&
                             AppMotion.dynamicToolbar(context),
                         expandUpward: true,
                         gap: 8,
@@ -2389,7 +2419,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         decoratePanel: false,
                         deferEscapeToFocus: _focus,
                         onDismiss: _dismissSendToolbar,
-                        panel: SendModeToolbar(onPick: _pickSendToolbarMode),
+                        panel: SendModeToolbar(
+                          onPick: _pickSendToolbarMode,
+                          modes: chat?.running ?? false ? allSendModes : const {},
+                          extras: _sendExtras(sessionId),
+                        ),
                         bar: Composer(
                           // Same-host reconnects must not detach an active hold or its editor.
                           key: ValueKey((host, sessionId)),
@@ -2471,9 +2505,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     labels: frameLabels(generate, generateModel, _drafts.length),
                                   ),
                           ),
-                          accessory: sessionId == null || contextFraction == null
-                              ? null
-                              : ContextRing(fraction: contextFraction, onTap: () => _openUsage(sessionId, chat?.model)),
+                          contextFraction: contextFraction,
+                          onContext: sessionId == null ? null : () => _openContext(sessionId),
                         ),
                       ),
                     ),
@@ -2634,6 +2667,7 @@ class _SendToolbarIntent {
   const _SendToolbarIntent({
     required this.scope,
     required this.sessionId,
+    required this.running,
     required this.client,
     required this.generation,
     required this.readyNumber,
@@ -2644,6 +2678,9 @@ class _SendToolbarIntent {
 
   final Object scope;
   final String sessionId;
+
+  /// Whether a turn ran then: the menu closes as that changes.
+  final bool running;
   final DshClient? client;
   final MuxGeneration? generation;
   final int? readyNumber;

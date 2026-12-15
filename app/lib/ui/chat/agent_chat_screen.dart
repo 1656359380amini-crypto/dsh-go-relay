@@ -57,7 +57,6 @@ import 'chat_list.dart' show StatusBarTop;
 import 'composer.dart';
 import 'dock/dock_stack.dart' show dockFoldedProvider;
 import 'reply_feel.dart';
-import 'usage_sheet.dart' show ContextRing;
 import 'run_info.dart' show narrationOf, toolVerb;
 import 'slash_palette.dart';
 import 'tool_view.dart';
@@ -66,7 +65,7 @@ import 'voice/voice_controller.dart';
 import 'widgets/activity_strip.dart';
 import 'widgets/attachments.dart';
 import 'widgets/notice_row.dart' show ErrorBanner;
-import 'widgets/plus_panel.dart' show AttachChoice, showPlusPanel;
+import 'widgets/plus_panel.dart' show AttachChoice, ContextChoice, showPlusPanel;
 import 'widgets/quote_chip.dart';
 import 'widgets/send_mode.dart';
 
@@ -99,7 +98,8 @@ class AgentChatScreen extends ConsumerStatefulWidget {
 }
 
 /// The draft a send-mode choice belongs to (see DSH's).
-typedef _SendIntent = ({String key, String text, List<DraftAttachment> drafts});
+/// The draft the send menu was opened on, and whether a turn ran then.
+typedef _SendIntent = ({String key, String text, List<DraftAttachment> drafts, bool running});
 
 class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsBindingObserver {
   final _toTop = defaultTargetPlatform == TargetPlatform.iOS ? StatusBarTop() : null;
@@ -375,7 +375,8 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     _saveDraft();
   }
 
-  _SendIntent _intent() => (key: _draftKey, text: _input.text, drafts: _drafts);
+  _SendIntent _intent() =>
+      (key: _draftKey, text: _input.text, drafts: _drafts, running: ref.read(agentChatProvider).running);
 
   bool _matches(_SendIntent intent) =>
       mounted && intent.key == _draftKey && intent.text == _input.text && identical(intent.drafts, _drafts);
@@ -402,21 +403,47 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   };
 
   static Set<SendMode> _sendModes(AgentChatView view) => {
-    if (view.steersWhileRunning) SendMode.steer,
-    SendMode.interrupt,
-    if (view.queuesWhileRunning) SendMode.queue,
+    if (view.running) ...{
+      if (view.steersWhileRunning) SendMode.steer,
+      SendMode.interrupt,
+      if (view.queuesWhileRunning) SendMode.queue,
+    },
   };
 
-  /// Long-press on send while a turn runs: how this message should land.
+  SendMenuExtras _sendExtras(AgentChatView view) => (
+    onDictate: _voice.available && !_voice.active ? _dictate : null,
+    contextFraction: view.contextFraction ?? 0,
+    onContext: view.contextFraction == null ? null : _openContext,
+  );
+
+  /// 「接着说」: what is said goes in at the caret.
+  void _dictate() {
+    _dismissSendToolbar();
+    Feel.tick();
+    _focus.unfocus();
+    unawaited(_voice.start());
+  }
+
+  void _openContext() {
+    _dismissSendToolbar();
+    unawaited(showAgentUsageSheet(context));
+  }
+
+  /// Long-press on send: how this message should land while a turn runs, 接着说 and the context.
   Future<void> _sendOptions() async {
     final view = ref.read(agentChatProvider);
-    if (!view.running) return _send();
+    final extras = _sendExtras(view);
+    if (!view.running) {
+      // A menu of one is that one; of none, the send itself.
+      if (extras.onDictate == null) return extras.onContext == null ? _send() : _openContext();
+      if (extras.onContext == null) return _dictate();
+    }
     final intent = _intent();
     if (AppMotion.dynamicToolbar(context)) {
       setState(() => _sendToolbar = intent);
       return;
     }
-    final mode = await showSendModeSheet(context, modes: _sendModes(view));
+    final mode = await showSendModeSheet(context, modes: _sendModes(view), extras: extras);
     if (mode != null && _matches(intent)) await _send(mode);
   }
 
@@ -461,7 +488,12 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
 
   Future<void> _attach() async {
     final key = _draftKey;
-    final choice = await showPlusPanel(context, dsh: false);
+    final choice = await showPlusPanel(
+      context,
+      contextFraction: ref.read(agentChatProvider).contextFraction,
+      dsh: false,
+    );
+    if (choice is ContextChoice && mounted && key == _draftKey) return _openContext();
     if (choice is! AttachChoice || !mounted || key != _draftKey) return;
     final room = maxAttachments - _drafts.length;
     if (room <= 0) {
@@ -782,7 +814,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final quote = ref.watch(composerQuoteProvider.select((quotes) => quotes[_draftKey]));
     // Mirrors _send: pictures and a quote stay a message while a question waits.
     final answerInComposer = _composerQuestion(view) != null && _drafts.isEmpty && quote == null;
-    final toolbarOpen = _sendToolbar != null && connected && view.running && AppMotion.dynamicToolbar(context);
+    final toolbarOpen = connected && _sendToolbar?.running == view.running && AppMotion.dynamicToolbar(context);
     // A new chat's mode is the one it will start on, as DSH's permission pill.
     final modes = ref.watch(agentChatControlsProvider).view;
     final modeBesideStrip = activity != null && !typing && agentShowsMode(modes);
@@ -973,7 +1005,11 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                 decoratePanel: false,
                 deferEscapeToFocus: _focus,
                 onDismiss: _dismissSendToolbar,
-                panel: SendModeToolbar(onPick: _pickSendToolbarMode, modes: _sendModes(view)),
+                panel: SendModeToolbar(
+                  onPick: _pickSendToolbarMode,
+                  modes: _sendModes(view),
+                  extras: _sendExtras(view),
+                ),
                 bar: Composer(
                   key: ValueKey(_draftKey),
                   fullscreen: _fullscreenDraft,
@@ -1043,9 +1079,8 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     },
                     attachments: _drafts.isEmpty ? null : ComposerTray(items: _drafts, onRemove: _removeDraft),
                   ),
-                  accessory: fraction == null
-                      ? null
-                      : ContextRing(fraction: fraction, onTap: () => unawaited(showAgentUsageSheet(context))),
+                  contextFraction: fraction,
+                  onContext: _openContext,
                 ),
               ),
             ),

@@ -10400,6 +10400,24 @@ abstract class L10n {
   /// **'本轮结束后发送'**
   String get chatQueueHint;
 
+  /// No description provided for @chatDictateMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'接着说'**
+  String get chatDictateMore;
+
+  /// No description provided for @chatDictateMoreHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'说的话加进草稿'**
+  String get chatDictateMoreHint;
+
+  /// No description provided for @chatKeyContextSemantics.
+  ///
+  /// In zh, this message translates to:
+  /// **'上下文已用 {percent}'**
+  String chatKeyContextSemantics(String percent);
+
   /// No description provided for @chatWithdrawnEditable.
   ///
   /// In zh, this message translates to:
@@ -59199,7 +59217,7 @@ abstract class L10n {
   /// No description provided for @viewTipContextRing.
   ///
   /// In zh, this message translates to:
-  /// **'发送键旁的小圆环是上下文用量，点开看详情'**
+  /// **'发送键外面那圈是上下文用量，点加号看详情'**
   String get viewTipContextRing;
 
   /// No description provided for @viewTipDrawerMenu.

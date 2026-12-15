@@ -41,6 +41,7 @@ import 'package:dsh_app/ui/chat/agent/agent_usage_sheet.dart';
 import 'package:dsh_app/ui/chat/agent_chat_screen.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
+import 'package:dsh_app/ui/chat/widgets/attachments.dart' show AttachButton;
 import 'package:dsh_app/ui/chat/widgets/live_clock.dart';
 import 'package:dsh_app/ui/chat/widgets/whale_tail.dart';
 import 'package:dsh_app/ui/common/side_insets.dart';
@@ -1277,6 +1278,12 @@ void main() {
         overrides: () => _overrides(chat: _talk(fiveHour: 0.86)),
         home: _agentChat,
         act: (tester) async => unawaited(showAgentUsageSheet(_chatContext(tester))),
+      );
+      shot(
+        '7-plus',
+        overrides: () => _overrides(chat: _talk()),
+        home: _agentChat,
+        act: (tester) => tester.tap(find.byType(AttachButton)),
       );
       shot(
         '7-slash',

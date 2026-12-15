@@ -1,4 +1,4 @@
-// An external agent's 用量, from the context ring, a limit bar or /context:
+// An external agent's 用量, from the ＋ panel or holding the send key, a limit bar or /context:
 // DSH's usage sheet with what the agent reports.
 //
 // ```
@@ -121,8 +121,20 @@ class _AgentUsageBodyState extends ConsumerState<AgentUsageBody> {
 
   late final AgentChatController _controller = ref.read(agentChatProvider.notifier);
 
-  /// What fills the context, read once as the sheet opens.
-  late final Future<AgentContextUsage?> _usage = _controller.contextUsage();
+  /// What fills the context, read as the sheet opens and again as a turn ends:
+  /// the figure above it moves with every response, the parts with this.
+  AgentContextUsage? _usage;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_readUsage());
+  }
+
+  Future<void> _readUsage() async {
+    final usage = await _controller.contextUsage();
+    if (mounted && usage != null) setState(() => _usage = usage);
+  }
 
   Future<void> _compact() async {
     final l10n = context.l10n;
@@ -146,6 +158,12 @@ class _AgentUsageBodyState extends ConsumerState<AgentUsageBody> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    ref.listen(agentChatProvider.select((v) => (v.session?.key, v.running, v.transcript.compacting != null, v.model)), (
+      _,
+      now,
+    ) {
+      if (!now.$2 && !now.$3) unawaited(_readUsage());
+    });
     final view = ref.watch(agentChatProvider);
     final transcript = view.transcript;
     final compacting = transcript.compacting != null;
@@ -157,14 +175,11 @@ class _AgentUsageBodyState extends ConsumerState<AgentUsageBody> {
         SheetGroup(
           margin: _margin,
           children: [
-            FutureBuilder<AgentContextUsage?>(
-              future: _usage,
-              builder: (context, snapshot) => _ContextCard(
-                used: transcript.contextUsed ?? snapshot.data?.used,
-                max: transcript.contextMax ?? snapshot.data?.max,
-                categories: snapshot.data?.categories ?? const [],
-                detail: snapshot.data,
-              ),
+            _ContextCard(
+              used: transcript.contextUsed ?? _usage?.used,
+              max: transcript.contextMax ?? _usage?.max,
+              categories: _usage?.categories ?? const [],
+              detail: _usage,
             ),
             if (view.capabilities.compact)
               SettingsTile(
@@ -198,7 +213,7 @@ class _AgentUsageBodyState extends ConsumerState<AgentUsageBody> {
 }
 
 /// 「34%      68K / 200K」, the bar, then what fills it when the backend can
-/// tell (loaded once the sheet opens).
+/// tell.
 class _ContextCard extends StatelessWidget {
   const _ContextCard({required this.used, required this.max, required this.categories, this.detail});
 
