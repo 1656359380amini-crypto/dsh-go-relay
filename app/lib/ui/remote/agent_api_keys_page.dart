@@ -24,6 +24,7 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agent_api_key_form_page.dart';
+import 'agent_providers_page.dart' show agentSignsInPerService;
 import 'agent_sign_in_page.dart' show AgentRowSpinner, agentApiKeyHint;
 
 class AgentApiKeysPage extends ConsumerStatefulWidget {
@@ -32,7 +33,7 @@ class AgentApiKeysPage extends ConsumerStatefulWidget {
   static Route<void> route(String backendId) =>
       MaterialPageRoute<void>(builder: (_) => AgentApiKeysPage(backendId: backendId));
 
-  /// `claude`, `codex` or `acp:agy`.
+  /// `claude`, `codex` or `acp:agy`; with `acp:pi`, its custom endpoints.
   final String backendId;
 
   @override
@@ -44,6 +45,10 @@ class _AgentApiKeysPageState extends ConsumerState<AgentApiKeysPage> {
   String? _busy;
 
   String get _id => widget.backendId;
+
+  /// pi: each saved row is an endpoint of its own, all of them on offer at
+  /// once; there is no one key new chats run on, and no account to go back to.
+  late final _endpoints = agentSignsInPerService(_id);
 
   /// Runs [change] on the Host, then reads the keys again; the row keeps its
   /// spinner until the list shows the outcome.
@@ -113,7 +118,8 @@ class _AgentApiKeysPageState extends ConsumerState<AgentApiKeysPage> {
     );
     if (saved == null || !mounted) return;
     await _reload();
-    if (mounted) _say(context.l10n.agentApiKeySwitched(saved.current?.name ?? ''));
+    if (!mounted) return;
+    _say(_endpoints ? context.l10n.agentEndpointsNote : context.l10n.agentApiKeySwitched(saved.current?.name ?? ''));
   }
 
   @override
@@ -128,8 +134,8 @@ class _AgentApiKeysPageState extends ConsumerState<AgentApiKeysPage> {
     final keys = async.value;
     final connected = ref.watch(activeConnectionProvider.select((c) => c.value != null));
     return AppPage.list(
-      title: l10n.agentSettingsApi,
-      subtitle: keys == null
+      title: _endpoints ? l10n.agentEndpointsTitle : l10n.agentSettingsApi,
+      subtitle: keys == null || _endpoints
           ? Text(label)
           : Text(
               [
@@ -163,7 +169,11 @@ class _AgentApiKeysPageState extends ConsumerState<AgentApiKeysPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListPageCard(
-          title: keys.keys.isEmpty ? null : l10n.agentApiKeysSaved,
+          title: keys.keys.isEmpty
+              ? null
+              : _endpoints
+              ? l10n.agentEndpointsSaved
+              : l10n.agentApiKeysSaved,
           children: [
             for (final (index, key) in keys.keys.indexed)
               FadeSlideIn(
@@ -173,7 +183,13 @@ class _AgentApiKeysPageState extends ConsumerState<AgentApiKeysPage> {
                   apiKey: key,
                   active: key.id == keys.active,
                   busy: _busy == key.id,
-                  onTap: idle && key.id != keys.active ? () => unawaited(_use(key)) : null,
+                  onTap: !idle
+                      ? null
+                      : _endpoints
+                      ? () => unawaited(_edit(keys, key))
+                      : key.id != keys.active
+                      ? () => unawaited(_use(key))
+                      : null,
                   onEdit: idle ? () => unawaited(_edit(keys, key)) : null,
                   onRemove: idle ? () => unawaited(_remove(key)) : null,
                 ),
@@ -181,14 +197,19 @@ class _AgentApiKeysPageState extends ConsumerState<AgentApiKeysPage> {
             ListPageRow(
               icon: AppIcons.add,
               iconColor: idle ? Theme.of(context).colorScheme.primary : null,
-              title: l10n.agentApiKeysAdd,
-              subtitle: keys.keys.isNotEmpty ? null : agentApiKeyHint(l10n, _id),
+              title: _endpoints ? l10n.agentEndpointsAdd : l10n.agentApiKeysAdd,
+              subtitle: keys.keys.isNotEmpty
+                  ? null
+                  : _endpoints
+                  ? l10n.agentEndpointsHint
+                  : agentApiKeyHint(l10n, _id),
+              subtitleMaxLines: 2,
               chevron: false,
               onTap: idle ? () => unawaited(_edit(keys)) : null,
             ),
           ],
         ),
-        FeatureNote(l10n.agentApiKeyNewChatsOnly),
+        FeatureNote(_endpoints ? l10n.agentEndpointsNote : l10n.agentApiKeyNewChatsOnly),
         if (keys.active != null) ...[
           const SizedBox(height: 24),
           ListPageCard(

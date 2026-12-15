@@ -102,6 +102,7 @@ AgentBackendsSnapshot _backends({bool agyInstalled = false}) => AgentBackendsSna
       if (agyInstalled) ...{'auth': 'missing', 'version': '1.24.2'} else 'install': {'version': '1.24.2'},
       'hint': 'curl -fsSL https://antigravity.google/install.sh | sh',
     },
+    {'id': 'acp:pi', 'label': 'Pi', 'kind': 'acp', 'installed': true, 'auth': 'missing', 'version': '1.10.0'},
     {
       'id': 'acp:opencode',
       'label': 'OpenCode',
@@ -135,8 +136,79 @@ final _claudeKeys = AgentApiKeys.fromJson({
   ],
 });
 
-AgentApiKeys _keysOf(String backend) =>
-    backend == 'claude' ? _claudeKeys : AgentApiKeys.fromJson({'backend': backend, 'keys': const <Object?>[]});
+/// pi's custom endpoints, as the Host lists them from its models.json.
+final _piEndpoints = AgentApiKeys.fromJson({
+  'backend': 'acp:pi',
+  'keys': [
+    {
+      'id': 'dsh-go-siliconflow',
+      'name': 'SiliconFlow',
+      'baseUrl': 'https://api.siliconflow.cn/v1',
+      'model': 'deepseek-ai/DeepSeek-V3, Qwen/Qwen3-Coder',
+      'keyTail': 'k7Qd',
+      'api': 'openai-completions',
+    },
+  ],
+});
+
+AgentApiKeys _keysOf(String backend) => switch (backend) {
+  'claude' => _claudeKeys,
+  'acp:pi' => _piEndpoints,
+  _ => AgentApiKeys.fromJson({'backend': backend, 'keys': const <Object?>[]}),
+};
+
+/// pi's services, as its own sign-in lists them: one connected by key, one
+/// by account, the rest waiting.
+const _piProviders = <Map<String, Object?>>[
+  {'id': 'anthropic', 'name': 'Anthropic', 'apiKey': 'Anthropic API key', 'state': 'missing'},
+  {'id': 'cerebras', 'name': 'Cerebras', 'apiKey': 'Cerebras API key', 'state': 'missing'},
+  {
+    'id': 'deepseek',
+    'name': 'DeepSeek',
+    'apiKey': 'DeepSeek API key',
+    'state': 'ready',
+    'via': 'api_key',
+    'source': 'stored key',
+  },
+  {
+    'id': 'github-copilot',
+    'name': 'GitHub Copilot',
+    'signIn': 'Sign in with GitHub',
+    'subscription': true,
+    'state': 'missing',
+  },
+  {'id': 'google', 'name': 'Google Gemini', 'apiKey': 'Gemini API key', 'state': 'missing'},
+  {
+    'id': 'google-ai-ultra',
+    'name': 'Google AI Ultra plan',
+    'signIn': 'Sign in with Google',
+    'subscription': true,
+    'state': 'missing',
+  },
+  {'id': 'groq', 'name': 'Groq', 'apiKey': 'Groq API key', 'state': 'missing'},
+  {
+    'id': 'kimi-coding',
+    'name': 'Kimi Code',
+    'signIn': 'Sign in with Kimi Code',
+    'subscription': true,
+    'apiKey': 'Kimi API key',
+    'state': 'missing',
+  },
+  {'id': 'mistral', 'name': 'Mistral', 'apiKey': 'Mistral API key', 'state': 'missing'},
+  {'id': 'moonshot', 'name': 'Moonshot AI', 'apiKey': 'Moonshot API key', 'state': 'missing'},
+  {'id': 'openai', 'name': 'OpenAI', 'apiKey': 'OpenAI API key', 'state': 'missing'},
+  {
+    'id': 'openai-codex',
+    'name': 'ChatGPT (Codex)',
+    'signIn': 'Sign in with ChatGPT',
+    'subscription': true,
+    'state': 'ready',
+    'via': 'oauth',
+    'source': 'OAuth',
+  },
+  {'id': 'openrouter', 'name': 'OpenRouter', 'apiKey': 'OpenRouter API key', 'state': 'missing'},
+  {'id': 'zai', 'name': 'Z.AI', 'apiKey': 'Z.AI API key', 'state': 'missing'},
+];
 
 /// The Host's sign-in for each CLI (`auth` / `status`), as login.js answers.
 Map<String, Object?> _authStatus(String backend) => switch (backend) {
@@ -154,6 +226,14 @@ Map<String, Object?> _authStatus(String backend) => switch (backend) {
     'login': true,
     'auth': 'missing',
   },
+  'acp:pi' => {
+    'backend': 'acp:pi',
+    'method': 'providers',
+    'command': 'pi auth login',
+    'login': true,
+    'auth': 'ready',
+    'providers': _piProviders,
+  },
   _ => {'backend': backend, 'method': 'paste-code', 'command': 'agy acp --login', 'login': true, 'auth': 'missing'},
 };
 
@@ -170,6 +250,14 @@ Object? _answer(String op, Map<String, Object?> args) {
           if (backend == 'codex') ...{
             'url': 'https://auth.openai.com/codex/device',
             'code': 'ABCD-EFGH',
+          } else if (backend == 'acp:pi' && args['type'] == 'api_key') ...{
+            'provider': args['provider'],
+            'prompt': {'type': 'secret', 'message': 'Enter your Anthropic API key', 'placeholder': 'sk-ant-…'},
+          } else if (backend == 'acp:pi') ...{
+            'provider': args['provider'],
+            'url': 'https://github.com/login/device',
+            'code': '5F2A-9C1E',
+            'message': 'Waiting for authentication...',
           } else ...{
             'url': 'https://accounts.google.com/o/oauth2/v2/auth?client_id=agy',
             'input': 'code',
@@ -184,7 +272,14 @@ Object? _answer(String op, Map<String, Object?> args) {
         'active': _keysOf(backend).active,
         'keys': [
           for (final key in _keysOf(backend).keys)
-            {'id': key.id, 'name': key.name, 'baseUrl': key.baseUrl, 'model': key.model, 'keyTail': key.keyTail},
+            {
+              'id': key.id,
+              'name': key.name,
+              'baseUrl': key.baseUrl,
+              'model': key.model,
+              'keyTail': key.keyTail,
+              'api': key.api,
+            },
         ],
       };
   }
@@ -874,7 +969,29 @@ void main() {
         act: (tester) async => tester.tap(find.text('登录').last),
       );
 
+      shot('3-signin-pi', overrides: _overrides, route: () => AgentSignInPage.route('acp:pi'));
+      shot(
+        '3-signin-pi-key',
+        overrides: _overrides,
+        route: () => AgentSignInPage.route('acp:pi'),
+        act: (tester) async => tester.tap(find.text('Anthropic')),
+      );
+      shot(
+        '3-signin-pi-device',
+        overrides: _overrides,
+        route: () => AgentSignInPage.route('acp:pi'),
+        act: (tester) async => tester.tap(find.text('GitHub Copilot')),
+      );
+
       // 4. API keys
+      shot('4-endpoints-pi', overrides: _overrides, route: () => AgentApiKeysPage.route('acp:pi'));
+      shot(
+        '4-endpoint-form',
+        overrides: _overrides,
+        route: () => MaterialPageRoute<void>(
+          builder: (_) => AgentApiKeyFormPage(backend: 'acp:pi', saved: _piEndpoints),
+        ),
+      );
       shot('4-keys-claude', overrides: _overrides, route: () => AgentApiKeysPage.route('claude'));
       shot(
         '4-key-form',

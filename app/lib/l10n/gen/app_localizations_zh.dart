@@ -1955,6 +1955,133 @@ class L10nZh extends L10n {
   String get agentSubmitUnsure => '不确定这条消息有没有送到。先看一下对话里有没有它，没有再发一次';
 
   @override
+  String get agentProvidersNone => '还没有连接任何模型服务';
+
+  @override
+  String agentProvidersReadyCount(int count) {
+    return '已连接 $count 个服务';
+  }
+
+  @override
+  String get agentProvidersConnected => '已连接';
+
+  @override
+  String get agentProvidersAccounts => '用账号登录';
+
+  @override
+  String get agentProvidersPlan => '用你已经订阅的套餐，不另外按量计费';
+
+  @override
+  String get agentProvidersKeys => '用 API Key';
+
+  @override
+  String agentProvidersAll(int count) {
+    return '全部服务商（$count）';
+  }
+
+  @override
+  String get agentProvidersCustom => '自定义地址';
+
+  @override
+  String get agentProvidersCustomHint => '填 URL 和 Key，接兼容 OpenAI 或 Anthropic 接口的服务';
+
+  @override
+  String get agentProvidersNote => '登录和 Key 都保存在主机上，新对话生效';
+
+  @override
+  String get agentProvidersViaAccount => '账号';
+
+  @override
+  String get agentProvidersViaHost => '由主机配置';
+
+  @override
+  String agentProvidersFromHost(String source) {
+    return '来自主机的 $source';
+  }
+
+  @override
+  String agentProvidersDisconnectTitle(String name) {
+    return '断开 $name？';
+  }
+
+  @override
+  String get agentProvidersDisconnectBody => '会删掉主机上为它保存的登录或 Key。';
+
+  @override
+  String agentProvidersUnavailable(String name) {
+    return '读不到 $name 的登录信息，先在 Agent 页安装或更新它';
+  }
+
+  @override
+  String agentProviderLoginTitle(String name) {
+    return '连接 $name';
+  }
+
+  @override
+  String get agentProviderStarting => '正在准备…';
+
+  @override
+  String get agentProviderWorking => '正在处理…';
+
+  @override
+  String get agentProviderOpen => '打开登录页';
+
+  @override
+  String get agentProviderDeviceHint => '打开登录页，输入这串代码';
+
+  @override
+  String get agentProviderBrowserHint => '在浏览器里完成登录，然后回到这里';
+
+  @override
+  String get agentProviderPasteHint => '登录完成后，把浏览器地址栏里的地址或页面给的代码粘贴到这里';
+
+  @override
+  String agentProviderDone(String name) {
+    return '$name 已连接';
+  }
+
+  @override
+  String get agentProviderFailed => '没连上';
+
+  @override
+  String get agentEndpointsTitle => '自定义地址';
+
+  @override
+  String get agentEndpointsSaved => '已添加的地址';
+
+  @override
+  String get agentEndpointsAdd => '添加地址';
+
+  @override
+  String get agentEndpointsEdit => '编辑地址';
+
+  @override
+  String get agentEndpointsHint => '兼容 OpenAI 或 Anthropic 接口的服务：填地址、Key 和模型名';
+
+  @override
+  String get agentEndpointsNote => '保存后，它的模型会出现在新对话的模型列表里';
+
+  @override
+  String get agentEndpointName => '名称';
+
+  @override
+  String get agentEndpointProtocol => '接口类型';
+
+  @override
+  String get agentEndpointModels => '模型';
+
+  @override
+  String get agentEndpointModelsHint => '服务商文档里的模型名；多个用逗号隔开';
+
+  @override
+  String get agentEndpointModelsMissing => '至少填一个模型名';
+
+  @override
+  String agentEndpointSaved(String name) {
+    return '已保存 $name';
+  }
+
+  @override
   String get agentOpenGone => '这个会话在主机上已经不在了，开个新对话吧';
 
   @override

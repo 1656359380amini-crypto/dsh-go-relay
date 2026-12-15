@@ -50,6 +50,7 @@ import '../theme/theme.dart';
 import 'agent_api_keys_page.dart';
 import 'agent_custom_page.dart';
 import 'agent_inventory_pages.dart';
+import 'agent_providers_page.dart' show agentSignsInPerService;
 import 'agent_sign_in_page.dart';
 
 /// The host sheet's dot and word for [backend].
@@ -222,6 +223,14 @@ class AgentSettingsPage extends ConsumerWidget {
                       subtitle: keys == null || keys.keys.isEmpty
                           ? keyHint
                           : l10n.agentSettingsKeysSaved(keys.keys.length),
+                      onTap: () => push(AgentApiKeysPage.route(_id)),
+                    ),
+                  if (agentSignsInPerService(_id))
+                    ListPageRow(
+                      icon: AppIcons.link,
+                      title: l10n.agentProvidersCustom,
+                      subtitle: l10n.agentProvidersCustomHint,
+                      subtitleMaxLines: 2,
                       onTap: () => push(AgentApiKeysPage.route(_id)),
                     ),
                 ],

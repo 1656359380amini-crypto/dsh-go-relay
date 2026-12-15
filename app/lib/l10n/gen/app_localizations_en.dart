@@ -2034,6 +2034,134 @@ class L10nEn extends L10n {
   String get agentSubmitUnsure => 'Not sure this message got through. Check the chat for it before sending again';
 
   @override
+  String get agentProvidersNone => 'No model service connected yet';
+
+  @override
+  String agentProvidersReadyCount(int count) {
+    return '$count services connected';
+  }
+
+  @override
+  String get agentProvidersConnected => 'Connected';
+
+  @override
+  String get agentProvidersAccounts => 'Sign in with an account';
+
+  @override
+  String get agentProvidersPlan => 'Uses a plan you already pay for, with no separate per-use billing';
+
+  @override
+  String get agentProvidersKeys => 'Use an API key';
+
+  @override
+  String agentProvidersAll(int count) {
+    return 'All providers ($count)';
+  }
+
+  @override
+  String get agentProvidersCustom => 'Custom endpoint';
+
+  @override
+  String get agentProvidersCustomHint => 'A URL and a key for a service that speaks the OpenAI or Anthropic API';
+
+  @override
+  String get agentProvidersNote => 'Sign-ins and keys stay on the host and apply to new chats';
+
+  @override
+  String get agentProvidersViaAccount => 'Account';
+
+  @override
+  String get agentProvidersViaHost => 'Set up on the host';
+
+  @override
+  String agentProvidersFromHost(String source) {
+    return 'From $source on the host';
+  }
+
+  @override
+  String agentProvidersDisconnectTitle(String name) {
+    return 'Disconnect $name?';
+  }
+
+  @override
+  String get agentProvidersDisconnectBody => 'The sign-in or key the host saved for it is deleted.';
+
+  @override
+  String agentProvidersUnavailable(String name) {
+    return 'Can\'t read $name\'s sign-in; install or update it on the Agents page first';
+  }
+
+  @override
+  String agentProviderLoginTitle(String name) {
+    return 'Connect $name';
+  }
+
+  @override
+  String get agentProviderStarting => 'Getting ready…';
+
+  @override
+  String get agentProviderWorking => 'Working…';
+
+  @override
+  String get agentProviderOpen => 'Open sign-in page';
+
+  @override
+  String get agentProviderDeviceHint => 'Open the sign-in page and enter this code';
+
+  @override
+  String get agentProviderBrowserHint => 'Finish signing in in the browser, then come back';
+
+  @override
+  String get agentProviderPasteHint =>
+      'After signing in, paste the address in the browser\'s address bar, or the code the page shows, here';
+
+  @override
+  String agentProviderDone(String name) {
+    return '$name connected';
+  }
+
+  @override
+  String get agentProviderFailed => 'Couldn\'t connect';
+
+  @override
+  String get agentEndpointsTitle => 'Custom endpoints';
+
+  @override
+  String get agentEndpointsSaved => 'Saved endpoints';
+
+  @override
+  String get agentEndpointsAdd => 'Add an endpoint';
+
+  @override
+  String get agentEndpointsEdit => 'Edit endpoint';
+
+  @override
+  String get agentEndpointsHint => 'A service that speaks the OpenAI or Anthropic API: its URL, key and model names';
+
+  @override
+  String get agentEndpointsNote => 'Once saved, its models appear in a new chat\'s model list';
+
+  @override
+  String get agentEndpointName => 'Name';
+
+  @override
+  String get agentEndpointProtocol => 'API type';
+
+  @override
+  String get agentEndpointModels => 'Models';
+
+  @override
+  String get agentEndpointModelsHint => 'Model names from the provider\'s docs; separate several with commas';
+
+  @override
+  String get agentEndpointModelsMissing => 'Enter at least one model name';
+
+  @override
+  String agentEndpointSaved(String name) {
+    return 'Saved $name';
+  }
+
+  @override
   String get agentOpenGone => 'The host no longer has this session; start a new chat';
 
   @override

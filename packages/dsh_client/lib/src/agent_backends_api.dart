@@ -747,8 +747,15 @@ class AgentChannel {
     await request('auth', {'backend': backend, 'action': 'status', 'loginId': ?loginId}));
 
   /// [force] signs the current account out first (switching accounts); without it a signed-in CLI refuses.
-  Future<AgentBackendAuthView> loginBackend(String backend, {bool force = false}) async => AgentBackendAuthView.fromJson(
-    await request('auth', {'backend': backend, 'action': 'login', if (force) 'force': true}));
+  /// For an agent that takes many services (pi): [provider] is the one to connect, [type] `oauth` (its
+  /// account sign-in) or `api_key`.
+  Future<AgentBackendAuthView> loginBackend(String backend, {bool force = false, String? provider, String? type}) async =>
+      AgentBackendAuthView.fromJson(await request('auth', {
+        'backend': backend, 'action': 'login', if (force) 'force': true, 'provider': ?provider, 'type': ?type}));
+
+  /// Forgets what the Host stored for [provider] (pi); an environment variable on the Host stays.
+  Future<AgentBackendAuthView> logoutBackendProvider(String backend, String provider) async =>
+      AgentBackendAuthView.fromJson(await request('auth', {'backend': backend, 'action': 'logout', 'provider': provider}));
 
   Future<AgentBackendAuthView> cancelBackendLogin(String backend, String loginId) async =>
       AgentBackendAuthView.fromJson(await request('auth', {'backend': backend, 'action': 'cancel', 'loginId': loginId}));
@@ -765,9 +772,10 @@ class AgentChannel {
 
   /// Saves [key] (one already saved under [name] is replaced) and runs new sessions on it.
   /// An agy (Gemini) key has no [baseUrl] or [model].
+  /// pi: a custom endpoint, whose [model] ids (comma-separated) are required and [api] is its protocol.
   Future<AgentApiKeys> saveApiKey(String backend, {required String name, String? baseUrl, required String key,
-    String? model}) async => AgentApiKeys.fromJson(await request('api-key-save', {
-      'backend': backend, 'name': name, 'baseUrl': ?baseUrl, 'key': key, 'model': ?model}));
+    String? model, String? api}) async => AgentApiKeys.fromJson(await request('api-key-save', {
+      'backend': backend, 'name': name, 'baseUrl': ?baseUrl, 'key': key, 'model': ?model, 'api': ?api}));
 
   /// New sessions run on the key [id]; null goes back to the account sign-in.
   Future<AgentApiKeys> useApiKey(String backend, String? id) async =>

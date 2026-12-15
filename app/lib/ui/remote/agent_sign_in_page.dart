@@ -48,6 +48,7 @@ import '../terminal/terminal_open.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agent_api_keys_page.dart';
+import 'agent_providers_page.dart';
 
 /// How new chats with [backend] sign in, in a few words, with its dot: the
 /// API key they run on, the account, or neither. [auth] overrides detection.
@@ -85,8 +86,11 @@ String agentApiKeyHint(L10n l10n, String backend) => switch (backend) {
 class AgentSignInPage extends ConsumerStatefulWidget {
   const AgentSignInPage({super.key, required this.backendId, this.choose = false});
 
+  /// An agent that signs in to many services (pi) has its own page of them.
   static Route<void> route(String backendId, {bool choose = false}) => MaterialPageRoute<void>(
-    builder: (_) => AgentSignInPage(backendId: backendId, choose: choose),
+    builder: (_) => agentSignsInPerService(backendId)
+        ? AgentProvidersPage(backendId: backendId, choose: choose)
+        : AgentSignInPage(backendId: backendId, choose: choose),
   );
 
   final String backendId;
@@ -757,7 +761,7 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
           ),
           const SizedBox(height: 18),
           Center(
-            child: _CodePill(
+            child: AgentCodePill(
               code: _job!.code!,
               copied: _copied,
               onTap: () {
@@ -909,8 +913,8 @@ class _TailBlockState extends State<_TailBlock> {
 }
 
 /// The one-time code, large enough to read across to another screen.
-class _CodePill extends StatelessWidget {
-  const _CodePill({required this.code, required this.copied, required this.onTap});
+class AgentCodePill extends StatelessWidget {
+  const AgentCodePill({super.key, required this.code, required this.copied, required this.onTap});
 
   final String code;
   final bool copied;

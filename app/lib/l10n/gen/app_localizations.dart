@@ -3674,6 +3674,228 @@ abstract class L10n {
   /// **'不确定这条消息有没有送到。先看一下对话里有没有它，没有再发一次'**
   String get agentSubmitUnsure;
 
+  /// No description provided for @agentProvidersNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有连接任何模型服务'**
+  String get agentProvidersNone;
+
+  /// No description provided for @agentProvidersReadyCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已连接 {count} 个服务'**
+  String agentProvidersReadyCount(int count);
+
+  /// No description provided for @agentProvidersConnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'已连接'**
+  String get agentProvidersConnected;
+
+  /// No description provided for @agentProvidersAccounts.
+  ///
+  /// In zh, this message translates to:
+  /// **'用账号登录'**
+  String get agentProvidersAccounts;
+
+  /// No description provided for @agentProvidersPlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'用你已经订阅的套餐，不另外按量计费'**
+  String get agentProvidersPlan;
+
+  /// No description provided for @agentProvidersKeys.
+  ///
+  /// In zh, this message translates to:
+  /// **'用 API Key'**
+  String get agentProvidersKeys;
+
+  /// No description provided for @agentProvidersAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部服务商（{count}）'**
+  String agentProvidersAll(int count);
+
+  /// No description provided for @agentProvidersCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义地址'**
+  String get agentProvidersCustom;
+
+  /// No description provided for @agentProvidersCustomHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'填 URL 和 Key，接兼容 OpenAI 或 Anthropic 接口的服务'**
+  String get agentProvidersCustomHint;
+
+  /// No description provided for @agentProvidersNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录和 Key 都保存在主机上，新对话生效'**
+  String get agentProvidersNote;
+
+  /// No description provided for @agentProvidersViaAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'账号'**
+  String get agentProvidersViaAccount;
+
+  /// No description provided for @agentProvidersViaHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'由主机配置'**
+  String get agentProvidersViaHost;
+
+  /// No description provided for @agentProvidersFromHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'来自主机的 {source}'**
+  String agentProvidersFromHost(String source);
+
+  /// No description provided for @agentProvidersDisconnectTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'断开 {name}？'**
+  String agentProvidersDisconnectTitle(String name);
+
+  /// No description provided for @agentProvidersDisconnectBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'会删掉主机上为它保存的登录或 Key。'**
+  String get agentProvidersDisconnectBody;
+
+  /// No description provided for @agentProvidersUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'读不到 {name} 的登录信息，先在 Agent 页安装或更新它'**
+  String agentProvidersUnavailable(String name);
+
+  /// No description provided for @agentProviderLoginTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接 {name}'**
+  String agentProviderLoginTitle(String name);
+
+  /// No description provided for @agentProviderStarting.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在准备…'**
+  String get agentProviderStarting;
+
+  /// No description provided for @agentProviderWorking.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在处理…'**
+  String get agentProviderWorking;
+
+  /// No description provided for @agentProviderOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开登录页'**
+  String get agentProviderOpen;
+
+  /// No description provided for @agentProviderDeviceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开登录页，输入这串代码'**
+  String get agentProviderDeviceHint;
+
+  /// No description provided for @agentProviderBrowserHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在浏览器里完成登录，然后回到这里'**
+  String get agentProviderBrowserHint;
+
+  /// No description provided for @agentProviderPasteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录完成后，把浏览器地址栏里的地址或页面给的代码粘贴到这里'**
+  String get agentProviderPasteHint;
+
+  /// No description provided for @agentProviderDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 已连接'**
+  String agentProviderDone(String name);
+
+  /// No description provided for @agentProviderFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没连上'**
+  String get agentProviderFailed;
+
+  /// No description provided for @agentEndpointsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义地址'**
+  String get agentEndpointsTitle;
+
+  /// No description provided for @agentEndpointsSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已添加的地址'**
+  String get agentEndpointsSaved;
+
+  /// No description provided for @agentEndpointsAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加地址'**
+  String get agentEndpointsAdd;
+
+  /// No description provided for @agentEndpointsEdit.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑地址'**
+  String get agentEndpointsEdit;
+
+  /// No description provided for @agentEndpointsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'兼容 OpenAI 或 Anthropic 接口的服务：填地址、Key 和模型名'**
+  String get agentEndpointsHint;
+
+  /// No description provided for @agentEndpointsNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存后，它的模型会出现在新对话的模型列表里'**
+  String get agentEndpointsNote;
+
+  /// No description provided for @agentEndpointName.
+  ///
+  /// In zh, this message translates to:
+  /// **'名称'**
+  String get agentEndpointName;
+
+  /// No description provided for @agentEndpointProtocol.
+  ///
+  /// In zh, this message translates to:
+  /// **'接口类型'**
+  String get agentEndpointProtocol;
+
+  /// No description provided for @agentEndpointModels.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型'**
+  String get agentEndpointModels;
+
+  /// No description provided for @agentEndpointModelsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务商文档里的模型名；多个用逗号隔开'**
+  String get agentEndpointModelsHint;
+
+  /// No description provided for @agentEndpointModelsMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'至少填一个模型名'**
+  String get agentEndpointModelsMissing;
+
+  /// No description provided for @agentEndpointSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存 {name}'**
+  String agentEndpointSaved(String name);
+
   /// No description provided for @agentOpenGone.
   ///
   /// In zh, this message translates to:

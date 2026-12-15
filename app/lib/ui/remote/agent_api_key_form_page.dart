@@ -40,11 +40,19 @@ const _codexOfficial = (name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', mo
 // Reaches agy as GEMINI_API_KEY; the Host keeps no address for it.
 const _gemini = (name: 'Gemini', baseUrl: '', model: '');
 
+/// The protocols a custom endpoint of pi's can speak, as pi names them.
+const _endpointApis = [
+  (api: 'openai-completions', label: 'OpenAI'),
+  (api: 'openai-responses', label: 'OpenAI Responses'),
+  (api: 'anthropic-messages', label: 'Anthropic'),
+  (api: 'google-generative-ai', label: 'Gemini'),
+];
+
 /// Pops with the Host's keys once saved; the saved key is the one new chats use.
 class AgentApiKeyFormPage extends ConsumerStatefulWidget {
   const AgentApiKeyFormPage({super.key, required this.backend, required this.saved, this.existing});
 
-  /// `claude`, `codex` or `acp:agy`.
+  /// `claude`, `codex` or `acp:agy`; `acp:pi` for one of its custom endpoints.
   final String backend;
 
   /// What the Host already has: a key saved under the same name is replaced.
@@ -67,6 +75,13 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
   };
   late final _vendors = widget.backend == 'claude' ? _claudeVendors : const <_Preset>[];
 
+  /// pi: an address of the person's own, with the protocol it speaks, a name
+  /// to list it under and the models it serves (pi cannot ask it for them).
+  late final _endpoint = widget.backend == 'acp:pi';
+  final _label = TextEditingController();
+  late var _api = widget.existing?.api ?? _endpointApis.first.api;
+  String? _modelError;
+
   /// Null: 自定义.
   _Preset? _preset;
   final _url = TextEditingController();
@@ -78,16 +93,21 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
   String? _keyError;
   String? _error;
 
-  late final Listenable _edits = Listenable.merge([_url, _key, _model]);
+  late final Listenable _edits = Listenable.merge([_url, _key, _model, _label]);
   late String _clean;
 
-  String _signature() => jsonEncode([_preset?.name, _url.text, _key.text, _model.text]);
+  String _signature() => jsonEncode([_preset?.name, _url.text, _key.text, _model.text, _label.text, _api]);
 
   @override
   void initState() {
     super.initState();
     final existing = widget.existing;
-    if (existing == null) {
+    if (_endpoint) {
+      _fill(null);
+      _label.text = existing?.name ?? '';
+      _url.text = existing?.baseUrl ?? '';
+      _model.text = existing?.model ?? '';
+    } else if (existing == null) {
       _fill(_official);
     } else {
       _fill(_keyOnly ? _official : [_official, ..._vendors].where((p) => p.baseUrl == existing.baseUrl).firstOrNull);
@@ -102,6 +122,7 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
     _url.dispose();
     _key.dispose();
     _model.dispose();
+    _label.dispose();
     super.dispose();
   }
 
@@ -119,7 +140,8 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
 
   /// A preset's name; a custom endpoint keeps the name it was saved under, a
   /// new one is listed under its host.
-  String get _name => switch (_preset?.name ??
+  String get _name => switch ((_endpoint && _label.text.trim().isNotEmpty ? _label.text.trim() : null) ??
+      _preset?.name ??
       (_preset == null ? widget.existing?.name : null) ??
       Uri.tryParse(_url.text.trim())?.host) {
     final name? when name.isNotEmpty => name,
@@ -144,10 +166,11 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
     setState(() {
       _keyError = key.isEmpty ? l10n.agentApiKeyMissing : null;
       _urlError = url.isEmpty && !_keyOnly ? l10n.agentApiKeyUrlInvalid : null;
+      _modelError = _endpoint && model.isEmpty ? l10n.agentEndpointModelsMissing : null;
       _error = null;
     });
     final connection = ref.read(activeConnectionProvider).value;
-    if (key.isEmpty || _urlError != null || connection == null) return;
+    if (key.isEmpty || _urlError != null || _modelError != null || connection == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _saving = true);
     final channel = connection.client.openAgentChannel();
@@ -158,6 +181,7 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
         baseUrl: _keyOnly ? null : url,
         key: key,
         model: model.isEmpty || _keyOnly ? null : model,
+        api: _endpoint ? _api : null,
       );
       Feel.finished();
       if (mounted) Navigator.of(context).pop(saved);
@@ -190,7 +214,9 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
     final mono = AppType.mono(size: 15, color: scheme.onSurface, height: 1.4);
 
     final page = AppPage.list(
-      title: widget.existing == null ? l10n.agentApiKeysAdd : l10n.agentApiKeysEdit,
+      title: _endpoint
+          ? (widget.existing == null ? l10n.agentEndpointsAdd : l10n.agentEndpointsEdit)
+          : (widget.existing == null ? l10n.agentApiKeysAdd : l10n.agentApiKeysEdit),
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -200,6 +226,35 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
               children: [
                 FormFieldGroup(
                   children: [
+                    if (_endpoint) ...[
+                      FormFieldBlock(
+                        label: l10n.agentEndpointName,
+                        child: TextField(
+                          controller: _label,
+                          enabled: !_saving,
+                          autocorrect: false,
+                          textInputAction: TextInputAction.next,
+                          decoration: InputDecoration(hintText: Uri.tryParse(_url.text.trim())?.host),
+                        ),
+                      ),
+                      FormFieldBlock(
+                        label: l10n.agentEndpointProtocol,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final choice in _endpointApis)
+                              CapsuleChoiceChip(
+                                label: choice.label,
+                                selected: _api == choice.api,
+                                onSelected: () {
+                                  if (!_saving) setState(() => _api = choice.api);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ] else
                     FormFieldBlock(
                       label: l10n.agentApiKeyProvider,
                       child: Wrap(
@@ -228,8 +283,9 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
                     ),
                     if (!_keyOnly)
                       FormFieldBlock(
-                        label: l10n.agentApiKeyModel,
-                        helper: l10n.agentApiKeyModelHint,
+                        label: _endpoint ? l10n.agentEndpointModels : l10n.agentApiKeyModel,
+                        helper: _endpoint ? l10n.agentEndpointModelsHint : l10n.agentApiKeyModelHint,
+                        error: _modelError,
                         child: TextField(
                           controller: _model,
                           enabled: !_saving,
@@ -237,7 +293,13 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
                           autocorrect: false,
                           enableSuggestions: false,
                           textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(hintText: '—'),
+                          onChanged: (_) {
+                            if (_modelError != null) setState(() => _modelError = null);
+                          },
+                          decoration: InputDecoration(
+                            hintText: _endpoint ? 'model-a, model-b' : '—',
+                            error: _modelError == null ? null : const SizedBox.shrink(),
+                          ),
                         ),
                       ),
                   ],
@@ -253,7 +315,9 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
                       FormFieldBlock(
                         label: 'Base URL',
                         error: _urlError,
-                        helper: custom
+                        helper: _endpoint
+                            ? null
+                            : custom
                             ? (widget.backend == 'codex'
                                   ? l10n.agentApiKeyCustomCodexHint
                                   : l10n.agentApiKeyCustomClaudeHint)
@@ -269,9 +333,9 @@ class _AgentApiKeyFormPageState extends ConsumerState<AgentApiKeyFormPage> with 
                           textInputAction: TextInputAction.next,
                           onChanged: (_) => setState(() => _urlError = null),
                           decoration: InputDecoration(
-                            hintText: widget.backend == 'codex'
-                                ? 'https://api.example.com/v1'
-                                : 'https://api.example.com',
+                            hintText: widget.backend == 'claude'
+                                ? 'https://api.example.com'
+                                : 'https://api.example.com/v1',
                             error: _urlError == null ? null : const SizedBox.shrink(),
                           ),
                         ),

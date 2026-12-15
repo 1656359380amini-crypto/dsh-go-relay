@@ -1,10 +1,68 @@
 part of 'agent_backends_api.dart';
 
 /// A Host CLI login, independent of any live agent session.
+/// One of the model services an agent that takes many can run on (pi): how
+/// it can be connected and whether it is.
+class AgentAuthProvider {
+  const AgentAuthProvider({required this.id, required this.name, this.signIn, this.subscription = false, this.apiKey,
+    this.ready = false, this.via, this.source});
+
+  factory AgentAuthProvider.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return AgentAuthProvider(
+      id: asString(map['id']) ?? '', name: asString(map['name']) ?? '', signIn: asString(map['signIn']),
+      subscription: asBool(map['subscription']) ?? false, apiKey: asString(map['apiKey']),
+      ready: map['state'] == 'ready', via: asString(map['via']), source: asString(map['source']),
+    );
+  }
+
+  final String id;
+  final String name;
+
+  /// Its account sign-in, as the agent labels it; null when it has none.
+  final String? signIn;
+
+  /// The account sign-in uses a plan the person already pays for.
+  final bool subscription;
+
+  /// Its API key, as the agent labels it; null when it takes none.
+  final String? apiKey;
+  final bool ready;
+
+  /// How it is connected: `oauth` or `api_key`; [source] says from where
+  /// (a stored credential, an environment variable's name).
+  final String? via;
+  final String? source;
+}
+
+/// What a running sign-in asks the person for: `text`, `secret`, `code` (what
+/// the browser showed, or the address it ended on) or `select` ([options]).
+class AgentAuthPrompt {
+  const AgentAuthPrompt({required this.type, required this.message, this.placeholder, this.options = const []});
+
+  static AgentAuthPrompt? fromJson(Object? json) {
+    final map = asMap(json);
+    final type = asString(map?['type']);
+    if (map == null || type == null) return null;
+    return AgentAuthPrompt(
+      type: type, message: asString(map['message']) ?? '', placeholder: asString(map['placeholder']),
+      options: [
+        for (final option in asListOrEmpty(map['options']).map(asMapOrEmpty))
+          (id: asString(option['id']) ?? '', label: asString(option['label']) ?? '', description: asString(option['description'])),
+      ],
+    );
+  }
+
+  final String type;
+  final String message;
+  final String? placeholder;
+  final List<({String id, String label, String? description})> options;
+}
+
 class AgentBackendAuthView {
   const AgentBackendAuthView({required this.backend, required this.method, required this.command, required this.canLogin,
     this.requiresTerminal = false, this.auth, this.loginId, this.state, this.url, this.code, this.input, this.error,
-    this.tail = const []});
+    this.tail = const [], this.providers = const [], this.provider, this.message, this.prompt});
 
   factory AgentBackendAuthView.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
@@ -14,6 +72,8 @@ class AgentBackendAuthView {
       auth: asString(map['auth']), loginId: asString(map['loginId']), state: asString(map['state']),
       url: asString(map['url']), code: asString(map['code']), input: asString(map['input']), error: asString(map['error']),
       tail: asStringList(map['tail']),
+      providers: asListOrEmpty(map['providers']).map(AgentAuthProvider.fromJson).toList(growable: false),
+      provider: asString(map['provider']), message: asString(map['message']), prompt: AgentAuthPrompt.fromJson(map['prompt']),
     );
   }
 
@@ -37,17 +97,26 @@ class AgentBackendAuthView {
 
   /// A failed login's last output lines, cleaned of credentials by the Host.
   final List<String> tail;
+
+  /// With method `providers` (pi): the services it can run on. A login is of
+  /// one of them ([provider]); while it waits, [message] is that service's
+  /// latest word and [prompt] what it asks for, answered with
+  /// [AgentChannel.submitBackendLoginCode].
+  final List<AgentAuthProvider> providers;
+  final String? provider;
+  final String? message;
+  final AgentAuthPrompt? prompt;
 }
 
 /// An API key Claude Code or Codex can run on instead of an account sign-in.
 /// The Host never sends the key back: [keyTail] is its last four characters.
 class AgentApiKey {
-  const AgentApiKey({required this.id, required this.name, this.baseUrl, this.model, this.keyTail});
+  const AgentApiKey({required this.id, required this.name, this.baseUrl, this.model, this.keyTail, this.api});
 
   factory AgentApiKey.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
     return AgentApiKey(id: asString(map['id']) ?? '', name: asString(map['name']) ?? '', baseUrl: asString(map['baseUrl']),
-      model: asString(map['model']), keyTail: asString(map['keyTail']));
+      model: asString(map['model']), keyTail: asString(map['keyTail']), api: asString(map['api']));
   }
 
   final String id;
@@ -55,6 +124,9 @@ class AgentApiKey {
   final String? baseUrl;
   final String? model;
   final String? keyTail;
+
+  /// pi's custom endpoints: the protocol the address speaks.
+  final String? api;
 }
 
 /// A backend's saved API keys; [active] null: new sessions use the account sign-in.
