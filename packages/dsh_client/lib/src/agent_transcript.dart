@@ -24,6 +24,12 @@ class AgentLane {
   final String callId;
   final transcript = AgentTranscript(lane: true);
   String? agentId;
+
+  /// The subagent that sent this one out; null when the main agent did.
+  String? parentAgentId;
+
+  /// How deep it was sent from: 1 by the main agent, 2 by one of its subagents.
+  int depth = 1;
   String description = '';
   String? kind;
   String? model;
@@ -36,6 +42,35 @@ class AgentLane {
   int? tokens;
   int? toolUses;
   int? durationMs;
+}
+
+/// A message one agent sent another (Claude's SendMessage), as far as the
+/// sender's side shows it.
+class AgentRelay {
+  AgentRelay(this.id);
+
+  final String id;
+
+  /// An agent id, `user`, or null when only the lane is known.
+  String? from;
+
+  /// An agent id, or the name it was addressed by.
+  String? to;
+  String text = '';
+
+  /// `sending` / `delivered` / `failed` / `unknown`, as the backend names it.
+  String state = 'unknown';
+  DateTime? time;
+}
+
+/// A plan the agent put up for approval; [open] while it still waits.
+class AgentPlan {
+  AgentPlan(this.id, this.text, this.time);
+
+  final String id;
+  final String text;
+  final DateTime? time;
+  bool open = true;
 }
 
 /// A background job (a shell left running, a monitor, a workflow).
@@ -180,6 +215,8 @@ class AgentTranscript {
   final _lanes = <String, AgentLane>{};
   final _laneByAgent = <String, String>{};
   final _tasks = <String, AgentTask>{};
+  final _relays = <String, AgentRelay>{};
+  final _plans = <String, AgentPlan>{};
   final _compactions = <AgentCompaction>[];
   final _outputs = <AgentCommandOutput>[];
   final _images = <String, List<AgentImage>>{};
@@ -218,6 +255,35 @@ class AgentTranscript {
     for (final task in _tasks.values)
       if (!task.hidden) task,
   ];
+  List<AgentRelay> get relays => _relays.values.toList(growable: false);
+
+  /// The plans put up for approval, oldest first.
+  List<AgentPlan> get plans => _plans.values.toList(growable: false);
+
+  /// The subagents as a tree, each after the one that sent it out, with how
+  /// far to indent it. One whose sender is not listed sits at the top.
+  List<({AgentLane lane, int indent})> get laneTree {
+    final byAgent = {
+      for (final lane in _lanes.values)
+        ?lane.agentId: lane,
+    };
+    final children = <AgentLane?, List<AgentLane>>{};
+    for (final lane in _lanes.values) {
+      final parent = byAgent[lane.parentAgentId];
+      (children[identical(parent, lane) ? null : parent] ??= []).add(lane);
+    }
+    final out = <({AgentLane lane, int indent})>[];
+    void walk(AgentLane? parent, int indent) {
+      for (final lane in children[parent] ?? const <AgentLane>[]) {
+        out.add((lane: lane, indent: indent));
+        if (indent < 8) walk(lane, indent + 1);
+      }
+    }
+
+    walk(null, 0);
+    return out;
+  }
+
   List<AgentCompaction> get compactions => _compactions;
   List<AgentCommandOutput> get outputs => _outputs;
   List<AgentQueued> get queued => _queued;
@@ -268,6 +334,8 @@ class AgentTranscript {
     _lanes.clear();
     _laneByAgent.clear();
     _tasks.clear();
+    _relays.clear();
+    _plans.clear();
     _compactions.clear();
     _outputs.clear();
     _images.clear();
@@ -423,9 +491,13 @@ class AgentTranscript {
           ),
         );
       case 'question.request':
-        _question(asMapOrEmpty(event['request']));
+        _question(asMapOrEmpty(event['request']), asEpochMs(event['time']));
       case 'question.settled':
-        _questions.remove(asString(event['requestId']));
+        final requestId = asString(event['requestId']);
+        _questions.remove(requestId);
+        _plans[requestId]?.open = false;
+      case 'agent.message':
+        _relay(asMapOrEmpty(event['message']));
       case 'subagent.start':
         _subagentStart(event);
       case 'subagent.progress':
@@ -729,7 +801,7 @@ class AgentTranscript {
         // instead of one call going and another coming. A call id is one
         // row here already.
         pendingApproval: pending,
-        meta: {...?normal.meta, if (normal.name == 'subagent') 'subagentId': callId},
+        meta: {...?normal.meta, if (normal.name == 'subagent' && normal.meta?['collab'] == null) 'subagentId': callId},
       ),
     );
   }
@@ -830,7 +902,7 @@ class AgentTranscript {
     _setTool(callId, (tool) => _tool(tool, status: ToolStatus.awaitingApproval, approval: approval));
   }
 
-  void _question(JsonMap request) {
+  void _question(JsonMap request, DateTime? at) {
     final requestId = asString(request['requestId']) ?? '';
     final raw = asListOrEmpty(request['questions']).map(asMapOrEmpty).toList();
     _questions[requestId] = UserQuestionRequest(
@@ -853,6 +925,29 @@ class AgentTranscript {
       ],
       raw: request,
     );
+    // A plan stays on record after its card is answered.
+    final first = raw.firstOrNull;
+    if (asMap(first?['intent'])?['kind'] == 'plan-review') {
+      final text = asString(first?['detail']) ?? '';
+      if (text.trim().isNotEmpty) {
+        _plans[requestId] = AgentPlan(requestId, text, _plans[requestId]?.time ?? at);
+      }
+    }
+  }
+
+  /// A relay is told twice: when it is sent, then how it went.
+  void _relay(JsonMap message) {
+    final id = asString(message['messageId']) ?? '';
+    if (id.isEmpty) return;
+    final relay = _relays[id] ??= AgentRelay(id);
+    relay
+      ..from = asString(message['from']) ?? relay.from
+      ..to = asString(message['to']) ?? relay.to
+      ..state = asString(message['state']) ?? relay.state;
+    final text = asString(message['text']) ?? '';
+    if (text.isNotEmpty) relay.text = text;
+    final at = asInt(message['observedAt']);
+    relay.time ??= at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
   }
 
   // ── subagents ─────────────────────────────────────────────────────────────
@@ -868,6 +963,8 @@ class AgentTranscript {
     final callId = asString(event['parentCallId']) ?? _laneByAgent[agentId] ?? agentId;
     _lane(callId)
       ..agentId = agentId
+      ..parentAgentId = asString(event['parentAgentId'])
+      ..depth = asInt(event['depth']) ?? 1
       ..description = asString(event['description']) ?? ''
       ..kind = asString(event['kind'])
       ..model = asString(event['model'])
@@ -1098,11 +1195,22 @@ class AgentTranscript {
         return to('web_search', {
           'query': first(['query']) ?? title,
         });
-      case 'Agent' || 'Task' || 'collab_agent':
+      case 'Agent' || 'Task':
         return to('subagent', {
           'description': first(['description', 'nickname']) ?? title,
           'prompt': first(['prompt', 'message']),
         });
+      case 'collab_agent':
+        // Codex: only a spawn starts a lane of its own; a wait, a message or
+        // a close is about lanes that exist, and opens none.
+        final tool = asString(args['tool']) ?? '';
+        return to('subagent', {
+          'description': title,
+          'prompt': first(['prompt', 'message']),
+        }, meta: tool.isEmpty || tool == 'spawnAgent' ? null : {'collab': tool});
+      case 'update_steps':
+        // agy's step list feeds the to-do dock, as Claude's Task* tools do.
+        return const _Normal.hidden();
       case 'TodoWrite':
         return to('todo_write', {'todos': args['todos']});
       case 'TaskCreate' || 'TaskUpdate' || 'TaskList' || 'TaskGet':

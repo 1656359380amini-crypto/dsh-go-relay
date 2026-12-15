@@ -345,6 +345,86 @@ void main() {
     expect(lane.transcript.items.whereType<ToolChatItem>().single.name, 'grep');
   });
 
+  test('subagents form a tree under the one that sent them out', () {
+    Map<String, Object?> start(String call, String agent, {String? parent}) => {
+      'type': 'subagent.start',
+      'agentId': agent,
+      'parentCallId': call,
+      'description': agent,
+      'parentAgentId': ?parent,
+      'depth': parent == null ? 1 : 2,
+      'time': 1,
+    };
+    final transcript = AgentTranscript()
+      ..reset([
+        turnStart(),
+        start('c1', 'scout'),
+        start('c2', 'tester'),
+        start('c3', 'scout-child', parent: 'scout'),
+        // Its sender is not listed: it stands at the top.
+        start('c4', 'stray', parent: 'gone'),
+      ]);
+    expect(
+      [for (final row in transcript.laneTree) (row.lane.agentId, row.indent)],
+      [('scout', 0), ('scout-child', 1), ('tester', 0), ('stray', 0)],
+    );
+  });
+
+  test('a message between agents is told twice and keeps its text', () {
+    Map<String, Object?> told(Map<String, Object?> message) => {
+      'type': 'agent.message',
+      'message': {'messageId': 'm1', 'via': 'agent-relay', 'observedAt': 5, ...message},
+    };
+    final transcript = AgentTranscript()
+      ..reset([
+        told({'from': 'scout', 'to': 'tester', 'text': 'look in auth/', 'state': 'issued'}),
+        told({'text': '', 'state': 'delivered'}),
+      ]);
+    final relay = transcript.relays.single;
+    expect((relay.from, relay.to, relay.text, relay.state), ('scout', 'tester', 'look in auth/', 'delivered'));
+  });
+
+  test('a plan stays on record once its card is answered', () {
+    final transcript = AgentTranscript()
+      ..reset([
+        {
+          'type': 'question.request',
+          'time': 1000,
+          'request': {
+            'requestId': 'q',
+            'questions': [
+              {
+                'question': 'Ready?',
+                'detail': '# Plan',
+                'intent': {'kind': 'plan-review'},
+              },
+            ],
+          },
+        },
+      ]);
+    expect(transcript.plans.single.open, isTrue);
+    transcript.apply([
+      {'type': 'question.settled', 'requestId': 'q'},
+    ]);
+    final plan = transcript.plans.single;
+    expect((plan.text, plan.open, plan.time?.millisecondsSinceEpoch), ('# Plan', false, 1000));
+    expect(transcript.questions, isEmpty);
+  });
+
+  test("only a Codex spawn opens a lane; agy's step list is not a row", () {
+    final transcript = AgentTranscript()
+      ..reset([
+        turnStart(),
+        call(2, 'spawn', 'collab_agent', {'tool': 'spawnAgent', 'prompt': 'look'}),
+        call(3, 'wait', 'collab_agent', {'tool': 'wait'}),
+        call(4, 'steps', 'update_steps', {'steps': <Object?>[]}),
+      ]);
+    expect(
+      [for (final row in transcript.items.whereType<ToolChatItem>()) (row.callId, (row.meta as Map?)?['subagentId'])],
+      [('spawn', 'spawn'), ('wait', null)],
+    );
+  });
+
   test('a live session names its running turn for a cancel', () {
     final running = AgentLiveSession.fromJson({
       'key': 'codex/s1',
