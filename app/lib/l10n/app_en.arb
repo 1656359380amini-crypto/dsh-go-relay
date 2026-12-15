@@ -596,6 +596,7 @@
   "agentOpenNotInstalled": "{name} isn't installed on the host yet; install it and try again",
   "agentOpenSignIn": "{name} isn't signed in; sign in and try again",
   "agentOpenTimeout": "The host hasn't answered; try again in a moment",
+  "agentSubmitUnsure": "Not sure this message got through. Check the chat for it before sending again",
   "agentOpenGone": "The host no longer has this session; start a new chat",
   "agentSessionEnded": "This session has stopped on the host; your next message picks it up again",
   "agentOpeningSession": "Opening the session",

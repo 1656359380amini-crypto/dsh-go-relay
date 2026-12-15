@@ -949,7 +949,13 @@ class AgentChatController extends Notifier<AgentChatView> {
       _pending = null;
       if (_notLive(error)) _ended();
       if (state.session == null) _rest();
-      state = _view(error: _describe(error));
+      final unsure =
+          submitted &&
+          switch (_problemOf(error)) {
+            _Problem.unsure || _Problem.timeout || _Problem.offline => true,
+            _ => false,
+          };
+      state = _view(error: unsure ? appL10n.agentSubmitUnsure : _describe(error));
       return submitted;
     }
   }
@@ -1216,6 +1222,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     _Problem.offline => appL10n.agentBackendOffline,
     _Problem.gone => appL10n.agentOpenGone,
     _Problem.ended => appL10n.agentSessionEnded,
+    _Problem.unsure => appL10n.agentSubmitUnsure,
     _Problem.other => switch (error) {
       DshException(:final message) when message.isNotEmpty => message,
       _ => '$error',
@@ -1233,7 +1240,7 @@ class _Superseded implements Exception {
   const _Superseded();
 }
 
-enum _Problem { tooMany, notInstalled, signIn, timeout, offline, gone, ended, other }
+enum _Problem { tooMany, notInstalled, signIn, timeout, offline, gone, ended, unsure, other }
 
 final _saysGone = RegExp(
   r'(找不到|未找到).*(会话|转录)|(session|thread|conversation|transcript)[^.]* not found|no conversation found',
@@ -1260,6 +1267,8 @@ _Problem _problemOf(Object error) {
         return _Problem.gone;
       case 'not-live':
         return _Problem.ended;
+      case 'submission-unknown':
+        return _Problem.unsure;
       case 'failed' || 'agents-unavailable':
         final message = error.message;
         if (_saysGone.hasMatch(message)) return _Problem.gone;

@@ -2031,6 +2031,9 @@ class L10nEn extends L10n {
   String get agentOpenTimeout => 'The host hasn\'t answered; try again in a moment';
 
   @override
+  String get agentSubmitUnsure => 'Not sure this message got through. Check the chat for it before sending again';
+
+  @override
   String get agentOpenGone => 'The host no longer has this session; start a new chat';
 
   @override

@@ -1952,6 +1952,9 @@ class L10nZh extends L10n {
   String get agentOpenTimeout => '主机迟迟没有回应，稍后再试';
 
   @override
+  String get agentSubmitUnsure => '不确定这条消息有没有送到。先看一下对话里有没有它，没有再发一次';
+
+  @override
   String get agentOpenGone => '这个会话在主机上已经不在了，开个新对话吧';
 
   @override

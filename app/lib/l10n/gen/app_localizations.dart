@@ -3668,6 +3668,12 @@ abstract class L10n {
   /// **'主机迟迟没有回应，稍后再试'**
   String get agentOpenTimeout;
 
+  /// No description provided for @agentSubmitUnsure.
+  ///
+  /// In zh, this message translates to:
+  /// **'不确定这条消息有没有送到。先看一下对话里有没有它，没有再发一次'**
+  String get agentSubmitUnsure;
+
   /// No description provided for @agentOpenGone.
   ///
   /// In zh, this message translates to:
