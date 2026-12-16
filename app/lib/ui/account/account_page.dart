@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../relay/relay_billing_sheet.dart' show showRelayBillingSheet;
+import '../../relay/relay_memory_sheet.dart' show showRelayMemoryAndCardSheet;
 import '../../state/account_state.dart';
 import '../../state/settings_state.dart';
 import '../chat/balance_widgets.dart' show BalanceSettingsLine;
@@ -124,6 +126,36 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           GlassIconButton(icon: AppIcons.refresh, tooltip: l10n.engineAccountRefresh, onPressed: _refresh),
       ],
       children: [
+        // Relay station entries: balance + Alipay top-up, and card import +
+        // long-term memory. Signing out or switching keys never removes local
+        // chats, cards or memories (only the credential is cleared).
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton.icon(
+                onPressed: () => showRelayBillingSheet(context),
+                icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
+                label: const Text('余额与支付宝充值'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => showRelayMemoryAndCardSheet(context),
+                icon: const Icon(Icons.menu_book_outlined, size: 19),
+                label: const Text('角色卡导入与长期记忆'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ],
+          ),
+        ),
         AnimatedSwitcher(
           duration: AppMotion.of(context, AppMotion.standard),
           switchInCurve: AppMotion.enter,
@@ -395,6 +427,12 @@ class _SignedOutView extends StatelessWidget {
                       style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
                     ),
                   ],
+                  const SizedBox(height: 12),
+                  Text(
+                    '退出登录或切换 Key 不会删除任何本地对话记录、角色卡与长期记忆。',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                  ),
                 ],
               ],
             ),

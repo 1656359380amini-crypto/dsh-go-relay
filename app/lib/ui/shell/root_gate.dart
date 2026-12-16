@@ -36,11 +36,9 @@ import 'usage_upgrade_notice.dart';
 
 /// Where a launch should start, given what is installed and configured.
 ///
-/// - Truly fresh install (nothing installed, not declined, no resumed setup,
-///   and welcome unseen) → welcome, followed by the official-channels notice.
-/// - Official-channels notice unseen (fresh install after welcome, or an
-///   existing install launching after upgrading to this release), unless an
-///   unpack is already underway → official channels notice.
+/// This build is pinned to the relay station key gate:
+/// - [OnboardingStep.welcome] and [OnboardingStep.officialChannels] are never
+///   returned (the star/official-channel introductions are disabled).
 /// - First run on this phone, set up while the runtime unpacked
 ///   ([OnboardingPrefs.setupStep]) and not over yet → back to that page; the
 ///   connection page only while nothing is connected, the waiting page only
@@ -50,8 +48,8 @@ import 'usage_upgrade_notice.dart';
 ///   remote host instead, or uninstalled) → home.
 /// - Runtime outdated or missing → setup (asks 本机 or 远程主机 when nothing
 ///   older is installed).
-/// - Runtime ready but nothing to talk to (no DeepSeek key, no custom provider
-///   on the local engine), and the user never chose "稍后设置" → key entry.
+/// - No API key → key entry, always (prefs.keySkipped and any custom provider
+///   are ignored: only the relay-issued key opens the app).
 /// - Otherwise → home (`null`).
 OnboardingStep? initialOnboardingStep({
   required RuntimeStatus status,
@@ -65,17 +63,12 @@ OnboardingStep? initialOnboardingStep({
     RuntimePhase.error => !installedCurrent,
     _ => false,
   };
-  final freshWelcome =
-      needsRuntime && !prefs.localDeclined && prefs.setupStep == null && runtimeStepAsks(status) && !prefs.welcomeSeen;
-  if (freshWelcome) return OnboardingStep.welcome;
-  if (!prefs.officialChannelsSeen && status.phase != RuntimePhase.installing) {
-    return OnboardingStep.officialChannels;
-  }
+  // Welcome and official channels are skipped entirely in this build.
   // Only a first install (nothing older to upgrade) that was not given up for
   // a remote host.
   if (prefs.setupStep case final resume?
       when !prefs.localDeclined && (installedCurrent || status.installedVersion == null)) {
-    final connected = hasApiKey || hasCustomProvider || prefs.keySkipped;
+    final connected = hasApiKey;
     return switch (resume) {
       SetupStep.slim => OnboardingStep.slim,
       SetupStep.appearance => OnboardingStep.appearance,
@@ -91,7 +84,9 @@ OnboardingStep? initialOnboardingStep({
     if (prefs.localDeclined) return null;
     return OnboardingStep.runtime;
   }
-  if (!hasApiKey && !hasCustomProvider && !prefs.keySkipped) return OnboardingStep.apiKey;
+  // The relay key gate is mandatory: prefs.keySkipped and hasCustomProvider do
+  // not satisfy it.
+  if (!hasApiKey) return OnboardingStep.apiKey;
   return null;
 }
 
@@ -176,9 +171,9 @@ class _RootGateState extends ConsumerState<RootGate> {
     // Boot DSH in the background while the user deals with the key.
     _autoStartDone = true;
     unawaited(EngineControl.ensureStarted(_container));
+    // The relay key gate is mandatory: only a real API key moves on.
     final settings = ref.read(settingsProvider);
-    final prefs = ref.read(onboardingPrefsProvider);
-    _goTo(settings.hasModelAccess || prefs.keySkipped ? null : OnboardingStep.apiKey);
+    _goTo(settings.hasApiKey ? null : OnboardingStep.apiKey);
   }
 
   void _afterKey() {
@@ -235,7 +230,8 @@ class _RootGateState extends ConsumerState<RootGate> {
   }
 
   void _afterAccess() {
-    final connected = ref.read(settingsProvider).hasModelAccess || ref.read(onboardingPrefsProvider).keySkipped;
+    // The relay key gate is mandatory: only a real API key moves on.
+    final connected = ref.read(settingsProvider).hasApiKey;
     if (connected) return _finishBeside();
     unawaited(_prefs.setSetupStep(SetupStep.connect));
     _goTo(OnboardingStep.apiKey);
@@ -258,8 +254,7 @@ class _RootGateState extends ConsumerState<RootGate> {
     _startEngineBeside();
     _leaveBeside();
     final settings = ref.read(settingsProvider);
-    final prefs = ref.read(onboardingPrefsProvider);
-    _goTo(settings.hasModelAccess || prefs.keySkipped ? null : OnboardingStep.apiKey);
+    _goTo(settings.hasApiKey ? null : OnboardingStep.apiKey);
   }
 
   void _leaveBeside() {

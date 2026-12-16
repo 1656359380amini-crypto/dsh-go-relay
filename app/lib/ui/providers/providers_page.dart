@@ -1,302 +1,170 @@
-// 模型渠道 (a list page): official DeepSeek and OpenAI, legacy subscriptions
-// through the engine's sign-in bridge, and the active engine's custom routes.
+// 模型渠道 — locked relay station status page.
+//
+// This build talks to one relay station only: the channel is fixed to
+// [kRelayApiBaseUrl] and the model to [kRelayDefaultModel]. The upstream
+// provider list, custom Base URL and add-provider flows are gone; the page
+// only shows the locked cloud model and its billing / memory entries.
+//
+// Public surface kept for callers elsewhere in the app:
+// - [ProvidersPage] (constructor unchanged)
+// - [LoginCapsule] (used by the remote agent sign-in page)
+// - [openProviders]
+// - [catalogHasDeepSeek]
 
-import 'package:dsh_client/dsh_client.dart';
+import 'package:dsh_client/dsh_client.dart' show ModelCatalog;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../l10n/l10n.dart';
-import '../../state/account_state.dart';
-import '../../state/connection_state.dart';
-import '../../state/models_state.dart';
-import '../../state/providers_state.dart';
-import '../../state/read_list_cache.dart';
-import '../../state/read_list_identity.dart';
+import '../../relay/relay_billing_sheet.dart' show showRelayBillingSheet;
+import '../../relay/relay_memory_sheet.dart' show showRelayMemoryAndCardSheet;
+import '../../relay/relay_service.dart';
 import '../../state/settings_state.dart';
-import '../../state/subscriptions_state.dart';
-import '../account/account_page.dart';
-import '../common/app_dialog.dart';
-import '../common/list_page_row.dart';
-import '../common/read_list_status.dart';
-import '../common/status_chip.dart';
-import '../features/feature_kit.dart';
-import '../features/feature_widgets.dart';
 import '../onboarding/api_key_page.dart' show maskApiKey;
-import '../settings/index/spots.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
-import 'new_chat_defaults_card.dart';
-import 'provider_detail_page.dart';
-import 'provider_form_page.dart';
-import 'provider_widgets.dart';
-import 'subscription_page.dart';
-import 'subscription_sheet.dart';
 
 class ProvidersPage extends ConsumerWidget {
   const ProvidersPage({super.key});
 
-  void _push(BuildContext context, Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    final conn = ref.watch(readListLiveConnectionProvider);
-    final async = ref.watch(customProvidersProvider);
-    final view = ref.watch(providerListViewProvider);
-    final snapshot = view.authoritative ? async.value : null;
-    final subs = ref.watch(subscriptionsProvider).value;
-    final legacy = [
-      if (subs != null && subs.available)
-        for (final status in subs.statuses)
-          if (status.subscription != Subscription.chatgptOfficial) status,
-    ];
-    final official = ref.watch(officialChatGptStatusProvider);
-    final officialReady =
-        official?.signedIn == true &&
-        official?.signOutPending != true &&
-        official?.planEnabled == true &&
-        _officialModelsReady(ref.watch(modelCatalogProvider));
-    final summary = _summary(ref, conn, snapshot, legacy, hasOfficial: official != null, officialReady: officialReady);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final colors = DshColors.of(context);
+    final settings = ref.watch(settingsProvider);
+    final account = ref.watch(relayAccountProvider);
+    final forcedName = (account?.forcedModelDisplayName ?? '').trim();
+    final forcedId = (account?.forcedModel ?? '').trim();
+    final modelName = forcedName.isEmpty ? 'DeepSeek V4.1 1214' : forcedName;
+    final modelId = forcedId.isEmpty ? kRelayDefaultModel : forcedId;
+
     return AppPage.list(
-      title: l10n.engineProvidersTitle,
-      subtitle: view.readOnly && (view.value != null || snapshot != null)
-          ? Text(readListStatusText(view.status), maxLines: 1, overflow: TextOverflow.ellipsis)
-          : summary == null
-          ? null
-          : Text(summary),
+      title: '模型渠道',
+      subtitle: const Text('云端专属通道 · 模型与线路已锁定'),
       children: [
-        const NewChatDefaultsCard(),
-        _OfficialAccounts(openAi: official, openAiReady: officialReady),
-        if (legacy.isNotEmpty) _SubscriptionAccounts(statuses: legacy),
-        if (view.value?.supported == false)
-          FeatureMessage(
-            icon: AppIcons.unsupported,
-            title: l10n.engineProvidersUnsupported,
-            body: l10n.engineProvidersUnavailableBody,
-          )
-        else if (view.value != null)
-          _CustomCard(cached: view.value, readOnly: true, onOpen: (_) {}, onAdd: () {})
-        else if (conn == null)
-          FeatureMessage(
-            icon: AppIcons.offline,
-            title: l10n.engineProvidersNotConnected,
-            body: l10n.engineProvidersStartEngine,
-          )
-        else if (snapshot == null && async.hasError)
-          FeatureMessage(
-            icon: AppIcons.error,
-            title: l10n.engineProviderReadFailed,
-            body: describeProviderError(async.error!),
-            action: (l10n.commonRetry, () => ref.invalidate(customProvidersProvider)),
-          )
-        else if (snapshot == null)
-          const QuietSpinner(padding: EdgeInsets.symmetric(vertical: 40))
-        else if (!snapshot.supported)
-          FeatureMessage(
-            icon: AppIcons.unsupported,
-            title: l10n.engineProvidersUnsupported,
-            body: l10n.engineProvidersUnavailableBody,
-            action: (l10n.commonRetry, () => ref.invalidate(customProvidersProvider)),
-          )
-        else
-          _CustomCard(
-            snapshot: snapshot,
-            readOnly: view.readOnly,
-            onOpen: (id) {
-              if (!ref.read(providerListViewProvider).readOnly &&
-                  identical(ref.read(customProvidersProvider).value, snapshot)) {
-                _push(context, ProviderDetailPage(providerId: id));
-              }
-            },
-            onAdd: () {
-              if (!ref.read(providerListViewProvider).readOnly &&
-                  identical(ref.read(customProvidersProvider).value, snapshot)) {
-                _push(context, const ProviderFormPage());
-              }
-            },
-          ),
-      ],
-    );
-  }
-}
-
-/// 「4 个渠道 · 2 个可用」(prefixed with the host when it is a remote one):
-/// every row but 「添加渠道」, and those ready to serve. Null until the
-/// custom providers are read, so the figures never jump.
-String? _summary(
-  WidgetRef ref,
-  HostConnection? conn,
-  ProvidersSnapshot? snapshot,
-  List<SubscriptionStatus> legacy, {
-  required bool hasOfficial,
-  required bool officialReady,
-}) {
-  if (conn == null || snapshot == null) return null;
-  final remote = !conn.isLocal;
-  final bool deepSeek;
-  if (remote) {
-    deepSeek = catalogHasDeepSeek(ref.watch(modelCatalogProvider).value);
-  } else {
-    final account = ref.watch(accountProvider);
-    deepSeek = account.signedIn || ref.watch(settingsProvider.select((s) => s.hasApiKey));
-  }
-  final total = 1 + (hasOfficial ? 1 : 0) + legacy.length + snapshot.providers.length;
-  final ready = [
-    deepSeek,
-    officialReady,
-    for (final s in legacy) s.signedIn,
-    for (final p in snapshot.providers) snapshot.healthOf(p) == ProviderHealth.ready,
-  ].where((ok) => ok).length;
-  final counts = appL10n.engineProvidersSummary(total, ready);
-  return remote ? '${conn.label} · $counts' : counts;
-}
-
-bool _officialModelsReady(AsyncValue<ModelCatalog?> catalog) {
-  final models = catalog.value;
-  if (catalog.isLoading || catalog.hasError || models == null) return false;
-  final wire = Subscription.chatgptOfficial.wire;
-  return models.routableProviders.contains(wire) &&
-      models.groups.any((group) => group.id == wire && group.models.isNotEmpty);
-}
-
-/// DeepSeek uses the app's account / API key locally and the catalog remotely.
-/// OpenAI is only added when the local bridge offers official ChatGPT sign-in.
-class _OfficialAccounts extends ConsumerWidget {
-  const _OfficialAccounts({required this.openAi, required this.openAiReady});
-
-  final SubscriptionStatus? openAi;
-  final bool openAiReady;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    final conn = ref.watch(activeConnectionProvider).value;
-    final Widget row;
-    if (conn != null && !conn.isLocal) {
-      final ready = catalogHasDeepSeek(ref.watch(modelCatalogProvider).value);
-      row = ListPageRow(
-        leading: const Monogram('DeepSeek'),
-        title: 'DeepSeek',
-        subtitle: ready ? l10n.engineFieldConfigured : l10n.engineProvidersNotConfiguredHere,
-        trailing: ProviderDot(ready ? StatusTone.ok : StatusTone.idle),
-      );
-    } else {
-      final account = ref.watch(accountProvider);
-      final settings = ref.watch(settingsProvider);
-      final (String subtitle, StatusTone tone) = switch (account.phase) {
-        AccountPhase.signedIn => (
-          l10n.engineProvidersAccount(account.profile?.displayName ?? l10n.commonSignedIn),
-          StatusTone.ok,
-        ),
-        AccountPhase.signingIn => (l10n.engineProvidersSigningIn, StatusTone.busy),
-        _ when settings.hasApiKey => ('API Key · ${maskApiKey(settings.apiKey)}', StatusTone.ok),
-        _ => (l10n.engineProvidersSignInOrKey, StatusTone.idle),
-      };
-      row = ListPageRow(
-        leading: const Monogram('DeepSeek'),
-        title: 'DeepSeek',
-        subtitle: subtitle,
-        trailing: ProviderDot(tone),
-        chevron: true,
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AccountPage())),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: ListPageCard(
-        title: l10n.engineProvidersOfficial,
-        children: [row, if (openAi case final status?) _SubscriptionRow(status: status, ready: openAiReady)],
-      ),
-    );
-  }
-}
-
-/// 「订阅」: ChatGPT and Claude, signed in through the engine's bridge. Left
-/// out entirely when the engine has no bridge (older DSH, a remote host
-/// without it) or is not connected.
-class _SubscriptionAccounts extends StatelessWidget {
-  const _SubscriptionAccounts({required this.statuses});
-
-  final List<SubscriptionStatus> statuses;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 24),
-    child: ListPageCard(
-      title: context.l10n.engineProvidersSubscription,
-      children: [for (final status in statuses) _SubscriptionRow(status: status)],
-    ),
-  );
-}
-
-class _SubscriptionRow extends ConsumerWidget {
-  const _SubscriptionRow({required this.status, this.ready = true});
-
-  final SubscriptionStatus status;
-  final bool ready;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    final subscription = status.subscription;
-    final label = subscriptionLabel(subscription);
-    final official = subscription == Subscription.chatgptOfficial;
-    final title = official ? 'OpenAI' : label;
-    final subtitle = official ? l10n.engineProvidersChatGptOfficial : null;
-    final leading = Monogram(title, letter: subscriptionLetter(subscription));
-    final signOutPending = official && status.signOutPending;
-    if (status.signedIn || signOutPending) {
-      final account = status.account?.trim();
-      return ListPageRow(
-        leading: leading,
-        title: title,
-        subtitle: signOutPending
-            ? l10n.engineSubscriptionSignOutFailed(l10n.commonRetry)
-            : subtitle ??
-                  (account == null || account.isEmpty ? l10n.commonSignedIn : l10n.engineProvidersSignedInAccount(account)),
-        trailing: ProviderDot(signOutPending ? StatusTone.warn : ready ? StatusTone.ok : StatusTone.idle),
-        chevron: true,
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => SubscriptionPage(subscription: subscription)),
-        ),
-      );
-    }
-    Future<void> signIn() async {
-      var newAccount = false;
-      if (official && status.reconnectAvailable) {
-        final choice = await showAppDialog<bool>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            title: Text(l10n.engineSubscriptionSignIn(label)),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialog), child: Text(l10n.commonCancel)),
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, true),
-                child: Text(l10n.engineSubscriptionUseAnotherAccount),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: LinearGradient(
+                colors: [
+                  scheme.primary.withValues(alpha: 0.18),
+                  scheme.primary.withValues(alpha: 0.06),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialog, false),
-                child: Text(l10n.engineSubscriptionReconnectAccount),
+              border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: scheme.primary.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(AppIcons.lockActive, color: scheme.primary, size: 24),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('已锁定云端模型', style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary)),
+                          const SizedBox(height: 2),
+                          Text(
+                            modelName,
+                            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            modelId,
+                            style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: scheme.primary.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(AppIcons.lock, size: 13, color: scheme.primary),
+                          const SizedBox(width: 4),
+                          Text('已锁定', style: theme.textTheme.labelSmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  '本版本仅连接本平台云端中转站，线路与模型由平台统一维护，不支持添加或自定义其他模型渠道，也无法修改 Base URL。',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.6),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '当前 Base URL：$kRelayApiBaseUrl',
+                  style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  settings.hasApiKey
+                      ? '当前专属 Key：${maskApiKey(settings.apiKey)}'
+                      : '尚未验证专属 Key，请先完成云端密钥登录。',
+                  style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                ),
+                if (account != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '当前余额：\$${account.balanceUsd.toStringAsFixed(4)} · 已用 \$${account.tokenUsedUsd.toStringAsFixed(4)}',
+                    style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton.icon(
+                onPressed: () => showRelayBillingSheet(context),
+                icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
+                label: const Text('余额与支付宝充值'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => showRelayMemoryAndCardSheet(context),
+                icon: const Icon(Icons.menu_book_outlined, size: 19),
+                label: const Text('角色卡导入与长期记忆'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
               ),
             ],
           ),
-        );
-        if (choice == null || !context.mounted) return;
-        final current = ref.read(officialChatGptStatusProvider);
-        if (current == null || current.signedIn || current.signOutPending || !current.reconnectAvailable) return;
-        newAccount = choice;
-      }
-      await showSubscriptionLogin(context, subscription, newAccount: newAccount);
-    }
-
-    return ListPageRow(
-      leading: leading,
-      title: title,
-      subtitle: subtitle,
-      trailing: LoginCapsule(onPressed: signIn, semanticLabel: l10n.engineSubscriptionSignIn(subtitle ?? label)),
-      onTap: signIn,
+        ),
+      ],
     );
   }
 }
@@ -313,7 +181,6 @@ class LoginCapsule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     return Semantics(
       label: semanticLabel,
       button: true,
@@ -328,96 +195,7 @@ class LoginCapsule extends StatelessWidget {
           shape: const StadiumBorder(),
           textStyle: Theme.of(context).textTheme.labelLarge,
         ),
-        child: Text(l10n.commonSignIn),
-      ),
-    );
-  }
-}
-
-class _CustomCard extends StatelessWidget {
-  const _CustomCard({this.snapshot, this.cached, required this.onOpen, required this.onAdd, required this.readOnly});
-
-  final ProvidersSnapshot? snapshot;
-  final CachedProviders? cached;
-  final bool readOnly;
-  final ValueChanged<String> onOpen;
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final live = snapshot;
-    final providers =
-        cached?.rows ??
-        [
-          for (final p in live!.providers)
-            CachedProvider(
-              id: p.id,
-              name: p.displayName,
-              api: p.api,
-              models: p.models.length,
-              health: live.healthOf(p),
-            ),
-        ];
-    final writable = !readOnly && (live?.writable ?? false);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListPageCard(
-          title: l10n.engineProvidersCustom,
-          children: [
-            for (final (i, p) in providers.indexed)
-              FadeSlideIn(
-                key: ValueKey(p.id),
-                index: i,
-                child: _ProviderRow(provider: p, onTap: readOnly ? null : () => onOpen(p.id)),
-              ),
-            ListPageRow(
-              icon: AppIcons.add,
-              iconColor: writable ? Theme.of(context).colorScheme.primary : null,
-              spot: Spots.addProvider,
-              subtitle: providers.isEmpty ? l10n.engineProvidersCompatibleHint : null,
-              chevron: false,
-              onTap: writable ? onAdd : null,
-            ),
-          ],
-        ),
-        if (live != null && !live.writable) FeatureNote(l10n.engineProvidersReadOnly),
-      ],
-    );
-  }
-}
-
-class _ProviderRow extends StatelessWidget {
-  const _ProviderRow({required this.provider, required this.onTap});
-
-  final CachedProvider provider;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final health = provider.health;
-    final view = ProviderHealthView.of(health);
-    final colors = DshColors.of(context);
-    return Semantics(
-      label: '${provider.name}，${view.label}',
-      child: ListPageRow(
-        leading: Monogram(provider.name),
-        title: provider.name,
-        subtitle: health != ProviderHealth.ready
-            ? view.label
-            : [
-                if (provider.api case final api?) protocolLabel(api) else context.l10n.engineProviderConfiguredInWeb,
-                if (provider.models > 0) context.l10n.engineProviderModels(provider.models),
-              ].join(' · '),
-        subtitleColor: switch (health) {
-          ProviderHealth.missingKey => colors.warning,
-          ProviderHealth.misconfigured => colors.danger,
-          _ => null,
-        },
-        trailing: ProviderDot(view.tone),
-        chevron: onTap != null,
-        onTap: onTap,
+        child: const Text('登录'),
       ),
     );
   }

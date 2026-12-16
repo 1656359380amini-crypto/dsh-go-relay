@@ -9,9 +9,8 @@ import 'update_sheet.dart';
 
 /// Mounted once in the home shell; draws nothing.
 ///
-/// Checks for updates after the engine's launch delay and on later resumes,
-/// subject to the controller's automatic-check throttle. On resume it first
-/// lets the controller continue any pending install flow.
+/// Upstream update checks and dialogs are disabled in this build: no timer is
+/// armed and no resume hook is registered, and [build] returns an empty box.
 class UpdateLaunchCheck extends ConsumerStatefulWidget {
   const UpdateLaunchCheck({super.key, this.delay = const Duration(seconds: 6)});
 
@@ -22,21 +21,20 @@ class UpdateLaunchCheck extends ConsumerStatefulWidget {
 }
 
 class _UpdateLaunchCheckState extends ConsumerState<UpdateLaunchCheck> {
-  late final Timer _timer;
-  late final AppLifecycleListener _lifecycle;
+  Timer? _timer;
+  AppLifecycleListener? _lifecycle;
   bool _running = false;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer(widget.delay, () => unawaited(_run()));
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_onResume()));
+    // Update prompts are disabled: no launch check timer, no resume hook.
   }
 
   @override
   void dispose() {
-    _timer.cancel();
-    _lifecycle.dispose();
+    _timer?.cancel();
+    _lifecycle?.dispose();
     super.dispose();
   }
 
@@ -45,12 +43,15 @@ class _UpdateLaunchCheckState extends ConsumerState<UpdateLaunchCheck> {
 
   Future<void> _onResume() async {
     // A resume during startup leaves the delayed check to the launch timer.
-    final launchPending = _timer.isActive;
+    final launchPending = _timer?.isActive ?? false;
     await ref.read(appUpdateProvider.notifier).onAppResumed();
     if (!launchPending) await _run();
   }
 
   Future<void> _run() async {
+    // Update prompts are disabled in this build: never check or present.
+    return;
+    // ignore: dead_code
     if (!mounted || !_foreground || _running) return;
     // Share the check and the presentation across launch and resume triggers.
     _running = true;

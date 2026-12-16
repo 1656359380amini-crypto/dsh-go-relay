@@ -22,6 +22,9 @@ import '../../state/star_prompt.dart';
 import 'star_prompt_dialog.dart';
 
 /// Lives with the home shell; draws nothing.
+///
+/// GitHub star prompts are disabled in this build: the host never schedules a
+/// look or shows a dialog, and [build] returns an empty box.
 class StarPromptHost extends ConsumerStatefulWidget {
   const StarPromptHost({super.key, this.drawer, this.quickPanel});
 
@@ -36,7 +39,7 @@ class StarPromptHost extends ConsumerStatefulWidget {
 }
 
 class _StarPromptHostState extends ConsumerState<StarPromptHost> {
-  late final bool _on = ref.read(starPromptGateProvider);
+  bool _on = false;
   Timer? _settle;
   Timer? _again;
   bool _showing = false;
@@ -44,25 +47,7 @@ class _StarPromptHostState extends ConsumerState<StarPromptHost> {
   @override
   void initState() {
     super.initState();
-    if (!_on) return;
-    // The record changes each minute while time is counted: another look.
-    ref.listenManual(starPromptProvider, (_, _) => _check());
-    // Held while the switch is on, so what the scene reads keeps listening.
-    ref.listenManual(starPromptSceneProvider, (_, _) => _check());
-    ref.listenManual(launchNoticeShownProvider, (_, _) => _check());
-    // A finished record no longer ticks: the one-month ask looks by itself.
-    final controller = ref.read(starPromptProvider.notifier);
-    unawaited(
-      controller.ready.then((_) {
-        if (!mounted || !controller.monthDue) return;
-        _again = Timer.periodic(StarPromptRules.tick, (timer) {
-          // Past the window (the app open across midnight): no more looks.
-          if (!controller.monthDue) return timer.cancel();
-          _check();
-        });
-        _check();
-      }),
-    );
+    // Star prompts are disabled: do not listen, tick or arm any timer.
   }
 
   @override
@@ -98,6 +83,7 @@ class _StarPromptHostState extends ConsumerState<StarPromptHost> {
 
   void _maybeShow() {
     _settle = null;
+    if (!_on) return;
     if (!mounted || _showing || !_wanted) return;
     // What only the page knows: the drawer, the keyboard (the window's own
     // inset: a Scaffold above may have taken it out of the MediaQuery), the

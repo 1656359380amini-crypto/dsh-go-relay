@@ -9,6 +9,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../relay/relay_service.dart';
 import '../state/settings_state.dart';
 import '../usage/usage_stats.dart';
 import 'deferred_tavern.dart';
@@ -52,45 +53,25 @@ final tavernProvider = Provider<Tavern>((ref) {
   return tavern;
 });
 
-/// What the engine talks to under [settings]: the channel in use, and the
-/// 辅助模型 when one is chosen. Each key is read on every call, the built-in
-/// channel's from the app's settings ([appKey]).
+/// What the engine talks to: always the locked relay station channel
+/// ([kRelayApiBaseUrl] + [kRelayDefaultModel], key from [appKey]) with thinking
+/// off. The upstream channel picker, per-channel keys and 辅助模型 are ignored
+/// on purpose: the relay station serves one model and one key.
 TavernModelConfig tavernModelConfig(
   TavernSettings settings, {
   required String Function() appKey,
   required TavernChannelKeys keys,
-}) {
-  // DeepSeek's own (null) or an added channel.
-  TavernModelConfig config(
-    TavernChannel? channel,
-    String model, {
-    bool thinking = false,
-    TavernModelConfig? auxiliary,
-  }) => TavernModelConfig(
-    apiKey: () async {
-      final key = (channel == null ? appKey() : await keys.read(channel.id))?.trim();
-      return key == null || key.isEmpty ? null : key;
-    },
-    baseUrl: channel?.baseUrl ?? tavernDeepSeekBaseUrl,
-    model: model,
-    deepseek: channel?.deepseek ?? true,
-    thinking: thinking,
-    headers: channel?.headers ?? const {},
-    auxiliary: auxiliary,
-  );
-  final helper = settings.auxiliaryChannel;
-  return config(
-    settings.activeChannel,
-    settings.activeModel,
-    thinking: settings.thinking,
-    // 辅助模型: thinking off, as the engine's own choice has it.
-    auxiliary: switch (settings.auxiliary) {
-      tavernAuxiliaryDeepSeek => config(null, tavernModels.first),
-      _ when helper != null => config(helper, helper.model),
-      _ => null,
-    },
-  );
-}
+}) => TavernModelConfig(
+  apiKey: () async {
+    final key = appKey().trim();
+    return key.isEmpty ? null : key;
+  },
+  baseUrl: kRelayApiBaseUrl,
+  model: kRelayDefaultModel,
+  deepseek: true,
+  thinking: false,
+  headers: const {},
+);
 
 /// The app's host for card scripts, one per tavern: what the engine delivers
 /// to a canvas page's script context goes to that page.

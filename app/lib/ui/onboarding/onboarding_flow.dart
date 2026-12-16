@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../relay/relay_key_login_page.dart';
 import 'access_step.dart';
 import 'appearance_step.dart';
-import 'connect_page.dart';
 import 'official_channels_page.dart';
 import 'onboarding_scaffold.dart';
 import 'runtime_setup_page.dart';
@@ -109,7 +109,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       OnboardingStep.slim => SlimStepPage(onDone: widget.onSlimDone ?? () {}),
       OnboardingStep.appearance => AppearanceStepPage(onDone: widget.onAppearanceDone ?? () {}),
       OnboardingStep.access => AccessStepPage(onDone: widget.onAccessDone ?? () {}),
-      OnboardingStep.apiKey => ConnectPage(onDone: widget.onKeyDone),
+      OnboardingStep.apiKey => RelayKeyLoginPage(onVerified: widget.onKeyDone),
       OnboardingStep.finishing => RuntimeSetupPage(
         onDone: widget.onFinished ?? widget.onRuntimeDone,
         waiting: true,
