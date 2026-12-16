@@ -50,15 +50,15 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install required Android NDK
+      - name: Install required Android SDK & NDK
         run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMGR=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -1)
+          echo "Using sdkmanager: $SDKMGR"
           NDK_VER=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$(dirname "$(which flutter)")/../packages/flutter_tools/gradle/src/main/groovy/flutter.groovy" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
           echo "Detected NDK: ${NDK_VER:-27.0.12077973}"
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;${NDK_VER:-27.0.12077973}"
+          yes | "$SDKMGR" --licenses >/dev/null || true
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "ndk;${NDK_VER:-27.0.12077973}"
 
       - name: Cache arm64 runtime downloads
         uses: actions/cache@v4
