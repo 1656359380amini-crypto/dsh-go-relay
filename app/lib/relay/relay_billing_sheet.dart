@@ -28,8 +28,8 @@ class _RelayBillingSheet extends ConsumerStatefulWidget {
 
 class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
   final _redeemController = TextEditingController();
-  final _customCnyController = TextEditingController();
-  double _selectedCny = 30;
+  double _selectedCny = 20;
+  String _supportContact = '';
   bool _loading = false;
   String? _statusMsg;
   String? _pendingOrderNo;
@@ -39,13 +39,15 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
   void initState() {
     super.initState();
     _refreshAccount();
+    RelayService.fetchSupportContact().then((c) {
+      if (mounted) setState(() => _supportContact = c);
+    });
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
     _redeemController.dispose();
-    _customCnyController.dispose();
     super.dispose();
   }
 
@@ -55,13 +57,12 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
     if (_apiKey.isEmpty) return;
     try {
       final info = await RelayService.verifyKey(_apiKey);
-      if (mounted) ref.read(relayAccountProvider.notifier).state = info;
+      if (mounted) ref.read(relayAccountProvider.notifier).setAccount(info);
     } catch (_) {}
   }
 
   Future<void> _startAlipayPayment() async {
-    final customVal = double.tryParse(_customCnyController.text.trim());
-    final amountCny = (customVal != null && customVal >= 1) ? customVal : _selectedCny;
+    final amountCny = _selectedCny;
     setState(() {
       _loading = true;
       _statusMsg = null;
@@ -238,7 +239,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
   Future<void> _logoutAndSwitchKey() async {
     // Only clears the credential; NEVER touches local chats, tavern cards, or memories.
     await ref.read(settingsProvider.notifier).setApiKey('');
-    ref.read(relayAccountProvider.notifier).state = null;
+    ref.read(relayAccountProvider.notifier).setAccount(null);
     if (!mounted) return;
     Navigator.of(context).pop();
     await Navigator.of(context).push(
@@ -295,44 +296,36 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
               ),
             ),
             const SizedBox(height: 16),
+            if (_supportContact.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text('售后客服提醒：$_supportContact', style: const TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(height: 12),
+            ],
             const Text('支付宝实时充值（支付后自动弹出一次性防伪激活码）', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: [10.0, 30.0, 50.0, 100.0].map((v) {
-                final selected = _selectedCny == v && _customCnyController.text.trim().isEmpty;
+              children: [5.0, 10.0, 20.0, 50.0, 100.0].map((v) {
+                final selected = _selectedCny == v;
                 return ChoiceChip(
                   label: Text('¥${v.toInt()}'),
                   selected: selected,
-                  onSelected: (_) => setState(() {
-                    _selectedCny = v;
-                    _customCnyController.clear();
-                  }),
+                  onSelected: (_) => setState(() => _selectedCny = v),
                 );
               }).toList(),
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _customCnyController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      hintText: '或输入自定义金额 (元)',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                FilledButton.icon(
-                  onPressed: _loading ? null : _startAlipayPayment,
-                  icon: const Icon(Icons.payment_rounded, size: 18),
-                  label: const Text('支付宝支付'),
-                ),
-              ],
+            FilledButton.icon(
+              onPressed: _loading ? null : _startAlipayPayment,
+              icon: const Icon(Icons.payment_rounded, size: 18),
+              label: Text('支付宝支付 ¥${_selectedCny.toInt()}'),
             ),
             if (_pendingOrderNo != null) ...[
               const SizedBox(height: 10),

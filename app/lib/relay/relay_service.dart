@@ -10,6 +10,7 @@ const String kRelayOrigin = 'https://relay-station-v4.muzi-shop-v2.workers.dev';
 const String kRelayApiBaseUrl = '$kRelayOrigin/v1';
 const String kRelayDefaultModel = 'deepseek-v4.1-flash-1214';
 const String kRelayProviderId = 'relay_station_locked';
+const String kRelayAppVersion = String.fromEnvironment('DSH_APP_VERSION', defaultValue: '2.0.1');
 
 const String _kDeviceIdPref = 'relay_client_device_id';
 const String _kForcedModelPref = 'relay_forced_model';
@@ -111,6 +112,22 @@ class RelayRedeemResult {
   final double creditedUsd;
   final double? balanceUsd;
   final bool destroyed;
+}
+
+class RelayForcedUpdateInfo {
+  const RelayForcedUpdateInfo({
+    required this.hasUpdate,
+    required this.forceUpdate,
+    required this.latestVersion,
+    required this.changelog,
+    required this.downloadUrl,
+  });
+
+  final bool hasUpdate;
+  final bool forceUpdate;
+  final String latestVersion;
+  final String changelog;
+  final String downloadUrl;
 }
 
 class RelayService {
@@ -227,6 +244,41 @@ class RelayService {
     );
   }
 
+  static Future<RelayForcedUpdateInfo?> checkForcedUpdate(String rawKey) async {
+    final clean = rawKey.trim();
+    if (clean.isEmpty) return null;
+    try {
+      final headers = await buildAuthHeaders(clean);
+      final ver = kRelayAppVersion.split('+').first;
+      final res = await http
+          .get(Uri.parse('$kRelayApiBaseUrl/app/update-check?version=${Uri.encodeQueryComponent(ver)}'), headers: headers)
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return null;
+      final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      if (body['ok'] != true || body['hasUpdate'] != true) return null;
+      return RelayForcedUpdateInfo(
+        hasUpdate: true,
+        forceUpdate: (body['forceUpdate'] as bool?) ?? true,
+        latestVersion: (body['latestVersion'] as String?) ?? '',
+        changelog: (body['changelog'] as String?) ?? '',
+        downloadUrl: (body['downloadUrl'] as String?) ?? '',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<String> fetchSupportContact() async {
+    try {
+      final res = await http.get(Uri.parse('$kRelayApiBaseUrl/client/bootstrap')).timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return '';
+      final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      return (body['supportContact'] as String?) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   // === L0 Permanent Pinned Memory & On-Demand Story Summary ===
 
   static Future<List<String>> loadPinnedMemories() async {
@@ -308,4 +360,13 @@ class RelayService {
   }
 }
 
-final relayAccountProvider = StateProvider<RelayAccountInfo?>((ref) => null);
+class RelayAccountNotifier extends Notifier<RelayAccountInfo?> {
+  @override
+  RelayAccountInfo? build() => null;
+
+  void setAccount(RelayAccountInfo? value) => state = value;
+}
+
+final relayAccountProvider = NotifierProvider<RelayAccountNotifier, RelayAccountInfo?>(
+  RelayAccountNotifier.new,
+);

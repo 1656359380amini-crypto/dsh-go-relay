@@ -50,7 +50,7 @@ class _RelayKeyLoginPageState extends ConsumerState<RelayKeyLoginPage> {
     try {
       final info = await RelayService.verifyKey(key);
       await ref.read(settingsProvider.notifier).setApiKey(key);
-      ref.read(relayAccountProvider.notifier).state = info;
+      ref.read(relayAccountProvider.notifier).setAccount(info);
       if (!mounted) return;
       if (widget.onVerified != null) {
         widget.onVerified!();
