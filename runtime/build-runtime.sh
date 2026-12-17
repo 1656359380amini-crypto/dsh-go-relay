@@ -375,6 +375,57 @@ sys.exit(0 if ok else 1)
 PYEOF
 }
 
+# Pre-build clean/patched snapshots of dsh-purge-go for instant offline toggling in-app.
+build_purge_snapshots() {  # $1 = dsh prefix, $2 = work dir, $3 = output snapshots dir
+  local prefix="$1" work="$2" snaps="$3"
+  local purge_src="$HERE/purge/dsh-go-purge"
+  [[ -f "$purge_src/patches/purge-patch.mjs" ]] || die "missing bundled dsh-purge-go at $purge_src"
+  local stage="$work/purge-stage"
+  local backup="$work/purge-backup"
+  rm -rf "$stage" "$backup" "$snaps"
+  mkdir -p "$stage" "$backup" "$snaps/clean" "$snaps/patched"
+  cp -R "$prefix/node_modules/@deepseek-ai" "$stage/@deepseek-ai"
+  log "building offline dsh-purge-go clean/patched snapshots for $DSH_VERSION"
+  node "$purge_src/patches/purge-patch.mjs" apply \
+    --root "$stage/@deepseek-ai" \
+    --backup "$backup" \
+    --no-prerestore \
+    --no-topup >&2
+  [[ -f "$backup/manifest.json" ]] || die "dsh-purge-go snapshot build produced no manifest.json"
+  python3 -I - "$backup" "$stage/@deepseek-ai" "$snaps" "$purge_src/package.json" "$DSH_VERSION" <<'PYEOF'
+import json, os, shutil, sys
+backup, patched_root, snaps, pkg_path, dsh_ver = sys.argv[1:6]
+raw = json.load(open(os.path.join(backup, "manifest.json"), encoding="utf-8"))
+pkg = json.load(open(pkg_path, encoding="utf-8"))
+rels = []
+for entry in raw.get("files", []):
+    rel = entry if isinstance(entry, str) else entry.get("rel")
+    if not rel:
+        continue
+    rel = rel.replace("\\", "/").lstrip("/")
+    clean_src = os.path.join(backup, "files", rel)
+    patched_src = os.path.join(patched_root, rel)
+    if not os.path.isfile(clean_src) or not os.path.isfile(patched_src):
+        continue
+    for sub, src in (("clean", clean_src), ("patched", patched_src)):
+        dst = os.path.join(snaps, sub, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+    rels.append(rel)
+if not rels:
+    raise SystemExit("no patched files collected for purge snapshots")
+raw["root"] = "/opt/dsh/node_modules/@deepseek-ai"
+with open(os.path.join(snaps, "backup-manifest.json"), "w", encoding="utf-8") as f:
+    json.dump(raw, f, indent=2)
+    f.write("\n")
+with open(os.path.join(snaps, "manifest.json"), "w", encoding="utf-8") as f:
+    json.dump({"version": pkg.get("version", "0.9.1"), "dshVersion": dsh_ver, "files": rels}, f, indent=2)
+    f.write("\n")
+print("purge snapshots ready: %d files (dsh-go-purge %s)" % (len(rels), pkg.get("version", "0.9.1")), file=sys.stderr)
+PYEOF
+  rm -rf "$stage" "$backup"
+}
+
 # ---------------------------------------------------------------------------
 # per-ABI build
 # ---------------------------------------------------------------------------
@@ -469,6 +520,8 @@ PYEOF
   bridge_version="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$bridge/package.json")"
   local pnpm_prefix="$work/pnpm-prefix"
   install_pnpm "$npm_cpu" "$pnpm_prefix"
+  local purge_snaps="$work/purge-snapshots"
+  build_purge_snapshots "$prefix" "$work" "$purge_snaps"
 
   # -- runtimeVersion: hash of every input + the recipe itself --
   local lockfile="$LOCKS/dsh-$DSH_VERSION/package-lock.json"
@@ -500,7 +553,8 @@ PYEOF
   "${PY[@]}" assemble --abi "$abi" --base "$base" --node "$node" --dsh-prefix "$prefix" --pnpm-prefix "$pnpm_prefix" \
     "${archive_args[@]}" --report "$out/build-report.json" --runtime-info "$runtime_info" \
     --compress "$COMPRESS" --xz-preset "$XZ_PRESET" --threads "$XZ_THREADS" --epoch "$SOURCE_DATE_EPOCH" "${prune[@]}" \
-    "${extra_debs[@]/#/--deb=}" --python "$python" --bridge "$bridge"
+    "${extra_debs[@]/#/--deb=}" --python "$python" --bridge "$bridge" \
+    --purge "$HERE/purge/dsh-go-purge" --purge-snapshots "$purge_snaps"
 
   local versions
   versions="$(printf '{"runtimeVersion":"%s","dshVersion":"%s","nodeVersion":"%s","pnpmVersion":"%s","ubuntuVersion":"%s","prootVersion":"%s","tallocVersion":"%s","androidShmemVersion":"%s","dshPatches":%s,"dshGoBridge":"%s","build":{"inputsSha256_12":"%s","ubuntuBaseSha256":"%s","nodeSha256":"%s","dshLockSha256":"%s","pnpmIntegrity":"%s","sourceDateEpoch":%s}}' \

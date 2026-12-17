@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../relay/relay_purge_service.dart' show RelayPurgeSettingsSection;
 import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/agent_backend_state.dart';
@@ -140,6 +141,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
         const SettingsOverview(),
+        const RelayPurgeSettingsSection(tint: SettingsHues.ai),
         SettingsSection(
           title: l10n.hubGroupAi,
           children: [

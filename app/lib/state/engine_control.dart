@@ -18,6 +18,28 @@ abstract final class EngineControl {
   /// Returns false when the stop did not finish, so no start was requested.
   static Future<bool> restart(ProviderContainer container, {EngineMode? mode}) => _restart(container, mode: mode);
 
+  /// Runs [action] while the local engine is cleanly stopped, then restarts it.
+  static Future<void> runWithEngineStopped(
+    ProviderContainer container,
+    Future<void> Function() action,
+  ) async {
+    final status = container.read(localRuntimeProvider).status;
+    if (status.rootMaintenanceEnabled) {
+      throw PlatformException(code: 'root_maintenance_active', message: '运行环境处于维护模式，请先关闭维护模式');
+    }
+    final phase = status.phase;
+    if (phase == RuntimePhase.running || phase == RuntimePhase.starting || phase == RuntimePhase.stopping) {
+      if (!await _stopAndWait(container)) {
+        throw PlatformException(code: 'runtime_not_stopped', message: '引擎停止超时，请稍后重试');
+      }
+    }
+    try {
+      await action();
+    } finally {
+      await container.read(localRuntimeProvider.notifier).start();
+    }
+  }
+
   static Future<bool> _restart(ProviderContainer container, {EngineMode? mode}) async {
     final status = container.read(localRuntimeProvider).status;
     if (status.rootMaintenanceEnabled) return false;

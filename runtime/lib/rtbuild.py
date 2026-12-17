@@ -29,6 +29,8 @@ NPMJS = "https://registry.npmjs.org/"
 DSH_WEB_PATCH = "/etc/dsh-app/dsh-web.patch.yml"
 # Where runtime/bridge/dsh-go-bridge lands in the rootfs (loaded by absolute path from the overlay).
 DSH_GO_BRIDGE = "/opt/dsh-go/dsh-go-bridge"
+DSH_GO_PURGE = "/opt/dsh-go/dsh-go-purge"
+DSH_GO_PURGE_SNAPS = "/opt/dsh-go/purge-snapshots"
 # runtime/boot/boot-cache.mjs: path cache for `dsh web` while it boots, preloaded by the dsh shim.
 BOOT_CACHE = "/opt/dsh-go/boot-cache.mjs"
 BOOT_CACHE_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "boot", "boot-cache.mjs")
@@ -1632,6 +1634,10 @@ def cmd_assemble(args):
                  "pnpm", pnpm_drop_reason)
     if args.bridge:
         add_tree(args.bridge, DSH_GO_BRIDGE.lstrip("/"), "bridge", lambda rel, abi, prune: None)
+    if args.purge:
+        add_tree(args.purge, DSH_GO_PURGE.lstrip("/"), "purge", lambda rel, abi, prune: None)
+    if args.purge_snapshots:
+        add_tree(args.purge_snapshots, DSH_GO_PURGE_SNAPS.lstrip("/"), "purge", lambda rel, abi, prune: None)
 
     # 4. dsh-app overlay (wins over everything above)
     for p, e in overlay_entries(runtime_info, with_python=bool(args.python), with_pnpm=bool(args.pnpm_prefix),
@@ -1993,6 +1999,8 @@ def main():
     p.add_argument("--deb", action="append", help="extra .deb to unpack and register (no maintainer scripts)")
     p.add_argument("--python", help="python-build-standalone install_only tarball -> /opt/python")
     p.add_argument("--bridge", help="dsh-go-bridge package dir -> " + DSH_GO_BRIDGE + " (+ overlay row)")
+    p.add_argument("--purge", help="bundled dsh-go-purge dir -> " + DSH_GO_PURGE)
+    p.add_argument("--purge-snapshots", help="clean/patched dsh-go-purge snapshots -> " + DSH_GO_PURGE_SNAPS)
     p.set_defaults(fn=cmd_assemble)
 
     p = sub.add_parser("manifest")

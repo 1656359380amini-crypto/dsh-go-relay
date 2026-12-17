@@ -36,7 +36,7 @@ def recipe_inputs(runtime, version):
     # image. Keep sha256sum's own filename escaping.
     paths = {"patches/" + name for name in names}
     paths.update(("patches/pins.json", "patches/series"))
-    for directory in ("bridge", "boot", "direct", "session-deletion"):
+    for directory in ("bridge", "boot", "direct", "session-deletion", "purge"):
         root = runtime / directory
         if not root.is_dir():
             raise FileNotFoundError(root)
