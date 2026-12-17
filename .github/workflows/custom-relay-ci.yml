@@ -1,0 +1,79 @@
+# 自定义中转站客户端（dsh-go-custom）的 Android CI：
+#   flutter analyze (lib/relay) → flutter test (test/relay) → flutter build apk (debug, arm64)
+# 只在改到 relay 相关路径时触发；全量 CI 仍由 ci.yml 负责。
+# 参考既有：build-custom-apk.yml（Flutter 3.47.7 / JDK 17 / analyze lib/relay）、ci.yml 的 flutter test 写法。
+name: Custom Relay CI
+
+on:
+  pull_request:
+    paths:
+      - 'app/lib/relay/**'
+      - 'app/test/relay/**'
+      - 'app/pubspec.yaml'
+      - 'app/pubspec.lock'
+      - '.github/workflows/custom-relay-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/lib/relay/**'
+      - 'app/test/relay/**'
+      - 'app/pubspec.yaml'
+      - 'app/pubspec.lock'
+      - '.github/workflows/custom-relay-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-relay-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  TZ: Asia/Shanghai
+
+jobs:
+  flutter-check:
+    name: Flutter analyze + test + build (relay)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: flutter pub get
+        working-directory: app
+        run: flutter pub get
+
+      - name: flutter analyze (relay)
+        working-directory: app
+        run: flutter analyze lib/relay/
+
+      - name: flutter test (relay)
+        working-directory: app
+        run: flutter test test/relay/ --reporter expanded
+
+      - name: flutter build apk (debug, arm64)
+        working-directory: app
+        run: flutter build apk --debug --target-platform android-arm64
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: custom-relay-debug-apk
+          path: app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7

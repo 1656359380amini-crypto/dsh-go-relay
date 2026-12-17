@@ -37,6 +37,10 @@ class RelayAccountInfo {
     required this.forcedModel,
     required this.forcedModelDisplayName,
     required this.alipayEnabled,
+    this.period = '',
+    this.nextSwitchAtMs,
+    this.estimatedTurnsPeak,
+    this.estimatedTurnsOffpeak,
   });
 
   final int userId;
@@ -54,6 +58,12 @@ class RelayAccountInfo {
   final String forcedModelDisplayName;
   final bool alipayEnabled;
 
+  /// M6 / REQ-16：峰谷时段与预计可聊轮数（/v1/auth/me 带回，缺省为空）
+  final String period; // 'peak' | 'offpeak' | ''
+  final int? nextSwitchAtMs;
+  final int? estimatedTurnsPeak;
+  final int? estimatedTurnsOffpeak;
+
   factory RelayAccountInfo.fromJson(Map<String, dynamic> j) => RelayAccountInfo(
         userId: (j['userId'] as num?)?.toInt() ?? 0,
         accountEmailMasked: (j['accountEmailMasked'] as String?) ?? '',
@@ -69,6 +79,10 @@ class RelayAccountInfo {
         forcedModel: (j['forcedModel'] as String?) ?? kRelayDefaultModel,
         forcedModelDisplayName: (j['forcedModelDisplayName'] as String?) ?? 'DeepSeek V4.1 1214',
         alipayEnabled: (j['alipayEnabled'] as bool?) ?? true,
+        period: (j['period'] as String?) ?? '',
+        nextSwitchAtMs: (j['nextSwitchAtMs'] as num?)?.toInt(),
+        estimatedTurnsPeak: (j['estimatedTurnsPeak'] as num?)?.toInt(),
+        estimatedTurnsOffpeak: (j['estimatedTurnsOffpeak'] as num?)?.toInt(),
       );
 }
 
@@ -125,13 +139,43 @@ class RelayForcedUpdateInfo {
     required this.latestVersion,
     required this.changelog,
     required this.downloadUrl,
+    this.backupUrl = '',
+    this.sha256 = '',
+    this.sizeBytes,
+    this.minVersion = '',
   });
 
   final bool hasUpdate;
   final bool forceUpdate;
   final String latestVersion;
   final String changelog;
+
+  /// Direct APK link (served by our own site / CDN). Never a netdisk page.
   final String downloadUrl;
+
+  /// Backup link (e.g. a netdisk page). Opened in the browser only; never used for the in-app download.
+  final String backupUrl;
+
+  /// Lowercase/any-case hex SHA-256 of the APK at [downloadUrl]. Empty when the server did not send one.
+  final String sha256;
+  final int? sizeBytes;
+  final String minVersion;
+
+  /// Parses the `/v1/app/update-check` body; null when there is nothing to offer.
+  static RelayForcedUpdateInfo? tryParse(Map<String, dynamic> body) {
+    if (body['ok'] != true || body['hasUpdate'] != true) return null;
+    return RelayForcedUpdateInfo(
+      hasUpdate: true,
+      forceUpdate: (body['forceUpdate'] as bool?) ?? true,
+      latestVersion: (body['latestVersion'] as String?) ?? '',
+      changelog: (body['changelog'] as String?) ?? '',
+      downloadUrl: (body['downloadUrl'] as String?) ?? '',
+      backupUrl: (body['backupUrl'] as String?) ?? '',
+      sha256: (body['sha256'] as String?) ?? '',
+      sizeBytes: (body['sizeBytes'] as num?)?.toInt(),
+      minVersion: (body['minVersion'] as String?) ?? '',
+    );
+  }
 }
 
 class RelayService {
@@ -248,25 +292,18 @@ class RelayService {
     );
   }
 
-  static Future<RelayForcedUpdateInfo?> checkForcedUpdate(String rawKey) async {
+  static Future<RelayForcedUpdateInfo?> checkForcedUpdate(String rawKey, {String? abi}) async {
     final clean = rawKey.trim();
     if (clean.isEmpty) return null;
     try {
       final headers = await buildAuthHeaders(clean);
       final ver = kRelayAppVersion.split('+').first;
       final res = await http
-          .get(Uri.parse('$kRelayApiBaseUrl/app/update-check?version=${Uri.encodeQueryComponent(ver)}'), headers: headers)
+          .get(Uri.parse('$kRelayApiBaseUrl/app/update-check?version=${Uri.encodeQueryComponent(ver)}${abi == null || abi.isEmpty ? '' : '&abi=${Uri.encodeQueryComponent(abi)}'}'), headers: headers)
           .timeout(const Duration(seconds: 12));
       if (res.statusCode != 200) return null;
       final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-      if (body['ok'] != true || body['hasUpdate'] != true) return null;
-      return RelayForcedUpdateInfo(
-        hasUpdate: true,
-        forceUpdate: (body['forceUpdate'] as bool?) ?? true,
-        latestVersion: (body['latestVersion'] as String?) ?? '',
-        changelog: (body['changelog'] as String?) ?? '',
-        downloadUrl: (body['downloadUrl'] as String?) ?? '',
-      );
+      return RelayForcedUpdateInfo.tryParse(body);
     } catch (_) {
       return null;
     }

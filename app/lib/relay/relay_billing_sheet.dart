@@ -288,6 +288,13 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
                     '锁定模型：${acc?.forcedModelDisplayName ?? kRelayDefaultModel} · 绑定设备 ${acc?.boundDevices ?? 1}/${acc?.maxDevices ?? 3}',
                     style: TextStyle(fontSize: 11, color: theme.colorScheme.outline),
                   ),
+                  if (acc != null && acc.period.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '当前${acc.period == 'peak' ? '峰时（双倍价）' : '低谷价'} · 预计可聊 ${acc.estimatedTurnsPeak ?? '-'} 轮（峰） / ${acc.estimatedTurnsOffpeak ?? '-'} 轮（谷）',
+                      style: TextStyle(fontSize: 11, color: theme.colorScheme.outline),
+                    ),
+                  ],
                 ],
               ),
             ),
