@@ -32,6 +32,7 @@ concurrency:
 env:
   FLUTTER_VERSION: 3.47.7
   TZ: Asia/Shanghai
+  DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
 
 jobs:
   flutter-check:
@@ -58,6 +59,12 @@ jobs:
       - name: flutter pub get
         working-directory: app
         run: flutter pub get
+
+      - name: Install Noto CJK fonts (test/flutter_test_config.dart requires them)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          ls "$DSH_TEST_FONT_DIR"/NotoSansCJK-Light.ttc
 
       - name: flutter analyze (relay)
         working-directory: app
