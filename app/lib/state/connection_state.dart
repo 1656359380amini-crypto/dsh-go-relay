@@ -5,6 +5,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../relay/relay_engine_setup.dart';
 import '../remote/link_status.dart';
 import '../remote/network_watch.dart';
 import '../remote/relay/relay_backend.dart';
@@ -132,7 +133,7 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
       if (next.isNotEmpty) {
         unawaited(_pushKey(client, next));
       } else if (prev != null && prev.isNotEmpty) {
-        unawaited(client.clearProviderKey().catchError((_) {}));
+        unawaited(clearRelayEngine(client));
       }
     });
     final apiKey = r.read(settingsProvider).apiKey;
@@ -161,10 +162,8 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
 
   Future<void> _pushKey(DshClient client, String key) async {
     try {
-      await client.setProviderKey(key);
-    } catch (_) {
-      // Rejected when the launch environment already provides the key; harmless.
-    }
+      await ensureRelayEngine(client, key);
+    } catch (_) {}
   }
 }
 

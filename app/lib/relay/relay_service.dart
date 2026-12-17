@@ -5,11 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../state/settings_state.dart';
+
 /// Locked 24/7 Cloudflare Workers relay station base URL (CN direct custom domain).
 const String kRelayOrigin = 'https://relay.creamai.top';
 const String kRelayApiBaseUrl = '$kRelayOrigin/v1';
 const String kRelayDefaultModel = 'deepseek-v4.1-flash-1214';
 const String kRelayProviderId = 'relay_station_locked';
+const String kRelayRouteId = 'relay-station';
+const String kRelayApiKeyRef = 'RELAY_STATION_API_KEY';
 const String kRelayAppVersion = String.fromEnvironment('DSH_APP_VERSION', defaultValue: '2.0.1');
 
 const String _kDeviceIdPref = 'relay_client_device_id';
@@ -362,11 +366,23 @@ class RelayService {
 
 class RelayAccountNotifier extends Notifier<RelayAccountInfo?> {
   @override
-  RelayAccountInfo? build() => null;
+  RelayAccountInfo? build() {
+    final key = ref.watch(settingsProvider.select((s) => s.apiKey.trim()));
+    if (key.isNotEmpty) {
+      Future.microtask(() async {
+        if (!ref.mounted) return;
+        try {
+          final info = await RelayService.verifyKey(key);
+          if (ref.mounted) state = info;
+        } catch (_) {}
+      });
+    }
+    return null;
+  }
 
   void setAccount(RelayAccountInfo? value) => state = value;
 }
 
-final relayAccountProvider = NotifierProvider<RelayAccountNotifier, RelayAccountInfo?>(
+final relayStationAccountProvider = NotifierProvider<RelayAccountNotifier, RelayAccountInfo?>(
   RelayAccountNotifier.new,
 );

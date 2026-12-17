@@ -33,7 +33,7 @@ class ProvidersPage extends ConsumerWidget {
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
     final settings = ref.watch(settingsProvider);
-    final account = ref.watch(relayAccountProvider);
+    final account = ref.watch(relayStationAccountProvider);
     final forcedName = (account?.forcedModelDisplayName ?? '').trim();
     final forcedId = (account?.forcedModel ?? '').trim();
     final modelName = forcedName.isEmpty ? 'DeepSeek V4.1 1214' : forcedName;

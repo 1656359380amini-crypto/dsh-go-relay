@@ -590,14 +590,16 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
               message: l10n.viewModelConnectHint,
             );
     } else {
+      final loggedIn = ref.watch(settingsProvider.select((s) => s.hasApiKey));
       final groups = [
-        for (final group in catalog.groups)
-          if (group.models.isNotEmpty) group,
+        if (loggedIn)
+          for (final group in catalog.groups)
+            if (group.models.isNotEmpty) group,
       ];
       if (groups.isEmpty) {
         body = _EmptyCatalog(
           // A failing provider counts: something is set up, just not working.
-          configured: ref.watch(settingsProvider.select((s) => s.hasModelAccess)) || catalog.failures.isNotEmpty,
+          configured: loggedIn && (ref.watch(settingsProvider.select((s) => s.hasModelAccess)) || catalog.failures.isNotEmpty),
           failure: catalog.failures.isEmpty ? null : catalog.failures.first.message,
         );
       } else {
@@ -1162,8 +1164,6 @@ class _EmptyCatalog extends StatelessWidget {
               onPressed: () => push(const ApiKeyPage(onboarding: false)),
               child: Text(l10n.viewModelEnterKey),
             ),
-            const SizedBox(height: 4),
-            TextButton(onPressed: () => push(const ProviderFormPage()), child: Text(l10n.viewModelAddProvider)),
           ],
         ),
       );

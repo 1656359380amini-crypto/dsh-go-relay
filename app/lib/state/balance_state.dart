@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-
+import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../relay/relay_service.dart';
 import 'account_state.dart';
 import 'settings_state.dart';
 
@@ -110,25 +110,35 @@ typedef BalanceFetcher = Future<BalanceResult> Function(String apiKey);
 const deepSeekBalanceUrl = 'https://api.deepseek.com/user/balance';
 const deepSeekTopUpUrl = 'https://platform.deepseek.com/top_up';
 
-/// Real request with `dart:io`. The key only ever goes into the
-/// Authorization header; nothing here logs or rethrows (an exception string
-/// could end up in a log).
+/// The balance of the relay station key saved in the app: `GET /v1/auth/me`
+/// of the relay station returns `balanceUsd` (denominated in USD).
+///
+/// The upstream DeepSeek `/user/balance` endpoint is the wrong API for a
+/// relay key (`sk-relay-...`) and answers 401 — that is what showed
+/// 「Key 无效，查不到余额」.
 Future<BalanceResult> fetchDeepSeekBalance(String apiKey) async {
-  final client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 8)
-    ..idleTimeout = const Duration(seconds: 2);
+  final clean = apiKey.trim();
+  if (!clean.startsWith('sk-relay-')) return const BalanceInvalidKey();
   try {
-    final request = await client.getUrl(Uri.parse(deepSeekBalanceUrl));
-    request.headers
-      ..set(HttpHeaders.authorizationHeader, 'Bearer $apiKey')
-      ..set(HttpHeaders.acceptHeader, 'application/json');
-    final response = await request.close().timeout(const Duration(seconds: 12));
-    final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 12));
-    return balanceResultOf(response.statusCode, body);
+    final headers = await RelayService.buildAuthHeaders(clean);
+    final res = await http
+        .get(Uri.parse('$kRelayApiBaseUrl/auth/me'), headers: headers)
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode == 401 || res.statusCode == 403) return const BalanceInvalidKey();
+    if (res.statusCode != 200) return const BalanceUnavailable();
+    final body = jsonDecode(utf8.decode(res.bodyBytes));
+    if (body is! Map || body['ok'] != true) return const BalanceInvalidKey();
+    final usd = (body['balanceUsd'] as num?)?.toDouble() ?? 0;
+    final used = (body['tokenUsedUsd'] as num?)?.toDouble() ?? 0;
+    final quota = (body['tokenQuotaUsd'] as num?)?.toDouble();
+    return BalanceOk(DeepSeekBalance(
+      currency: 'USD',
+      total: usd,
+      toppedUp: usd,
+      available: usd > 0 && (quota == null || used < quota),
+    ));
   } catch (_) {
     return const BalanceUnavailable();
-  } finally {
-    client.close(force: true);
   }
 }
 

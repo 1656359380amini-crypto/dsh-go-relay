@@ -9,6 +9,22 @@ import 'hosts_state.dart';
 import 'read_list_cache.dart';
 import 'read_list_identity.dart';
 import 'settings_state.dart';
+import '../relay/relay_service.dart' show kRelayRouteId;
+
+/// This build talks to the relay station only: keep its pi-ai route group and
+/// drop everything else (the built-in 「DeepSeek API」 catalog included).
+/// Without a logged-in key there is nothing to pick at all.
+ModelCatalog _relayOnlyCatalog(ModelCatalog catalog, bool hasKey) {
+  if (!hasKey) {
+    return const ModelCatalog(defaultSelection: null, routableProviders: [], groups: [], failures: []);
+  }
+  return ModelCatalog(
+    defaultSelection: catalog.defaultSelection,
+    routableProviders: [for (final p in catalog.routableProviders) if (p == kRelayRouteId) p],
+    groups: [for (final g in catalog.groups) if (g.id == kRelayRouteId) g],
+    failures: [for (final f in catalog.failures) if (f.provider == kRelayRouteId) f],
+  );
+}
 
 // Only the official adapter emits this fixed message after its bounded retry.
 // models/catalog exposes no error code. Unknown failures stay manual-only.
@@ -61,7 +77,7 @@ final modelCatalogProvider = FutureProvider<ModelCatalog?>((ref) async {
     if (refresh && ref.mounted) ref.invalidateSelf();
   });
   ref.onDispose(() => unawaited(sub.cancel()));
-  final catalog = await conn.client.listModels();
+  final catalog = _relayOnlyCatalog(await conn.client.listModels(), ref.read(settingsProvider).hasApiKey);
   if (ref.mounted) {
     cache.stamp(catalog, identity, conn.client);
     cache.put(readListKey(identity, ReadListKind.models), catalog, () => CachedModels(catalog));

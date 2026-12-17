@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../relay/relay_billing_sheet.dart' show showRelayBillingSheet;
 import '../../state/balance_state.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
@@ -26,22 +27,9 @@ String formatThreshold(double value, [String symbol = '¥']) {
   return '$symbol$text';
 }
 
-/// 打开 DeepSeek 开放平台的充值页(外部浏览器)。
+/// 打开中转站的支付宝充值弹层。
 Future<void> openTopUp(BuildContext context) async {
-  try {
-    if (await launchUrl(Uri.parse(deepSeekTopUpUrl), mode: LaunchMode.externalApplication)) return;
-  } catch (_) {
-    // A thrown launch and a false result share the visible feedback below.
-  }
-  if (!context.mounted) return;
-  // The balance card can be inside a modal sheet, above the page's SnackBars.
-  await showAppDialog<void>(
-    context: context,
-    builder: (dialog) => AlertDialog(
-      content: Text(dialog.l10n.engineAccountBrowserFailed),
-      actions: [TextButton(onPressed: () => Navigator.of(dialog).pop(), child: Text(dialog.l10n.commonClose))],
-    ),
-  );
+  await showRelayBillingSheet(context);
 }
 
 /// 设置 → 模型与密钥里、API Key 下面的一行余额。

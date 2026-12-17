@@ -57,7 +57,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
     if (_apiKey.isEmpty) return;
     try {
       final info = await RelayService.verifyKey(_apiKey);
-      if (mounted) ref.read(relayAccountProvider.notifier).setAccount(info);
+      if (mounted) ref.read(relayStationAccountProvider.notifier).setAccount(info);
     } catch (_) {}
   }
 
@@ -239,7 +239,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
   Future<void> _logoutAndSwitchKey() async {
     // Only clears the credential; NEVER touches local chats, tavern cards, or memories.
     await ref.read(settingsProvider.notifier).setApiKey('');
-    ref.read(relayAccountProvider.notifier).setAccount(null);
+    ref.read(relayStationAccountProvider.notifier).setAccount(null);
     if (!mounted) return;
     Navigator.of(context).pop();
     await Navigator.of(context).push(
@@ -249,7 +249,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final acc = ref.watch(relayAccountProvider);
+    final acc = ref.watch(relayStationAccountProvider);
     final theme = Theme.of(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(context).viewInsets.bottom + 24),

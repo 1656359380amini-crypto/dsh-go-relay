@@ -381,6 +381,12 @@ class _RootGateState extends ConsumerState<RootGate> {
         _goTo(OnboardingStep.runtime);
       }
     });
+    // Logged out (the API Key was cleared): the relay key gate is mandatory.
+    ref.listen(settingsProvider.select((s) => s.hasApiKey), (prev, next) {
+      if (prev == true && next == false && _decided && _step == null) {
+        _goTo(OnboardingStep.apiKey);
+      }
+    });
     // Setting up beside the unpack: the engine starts the moment the runtime
     // is there (the waiting page goes on by itself and starts it then).
     ref.listen(setupRuntimeProvider, (prev, next) {

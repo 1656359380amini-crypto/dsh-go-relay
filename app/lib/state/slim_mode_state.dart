@@ -28,9 +28,6 @@ enum SlimFeature {
   /// she share: it has its own switch).
   pets,
 
-  /// 鲸屿's card at the top of 设置 (关于 keeps its own).
-  whaleIsland,
-
   /// 社区: the forum and the groups.
   community,
 }

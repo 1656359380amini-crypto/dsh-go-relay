@@ -141,17 +141,17 @@ jobs:
           }
           EOF
 
-      - name: Build custom arm64 release APK (no star prompt, no proprietary companion pack)
+      - name: Build custom arm64 + x64 release APK (no star prompt, no proprietary companion pack)
         env:
           VER: ${{ inputs.version || '2.0.1' }}
           DSH_MAVEN_MIRRORS: '0'
         run: |
           unset ANDROID_NDK_HOME
           chmod +x tooling/build-apk.sh
-          tooling/build-apk.sh --no-companion --no-star --build-name "$VER" || {
+          tooling/build-apk.sh --no-companion --no-star --build-name "$VER" -f all || {
             echo "First Gradle pass hit transient error, retrying once in 15s..."
             sleep 15
-            tooling/build-apk.sh --no-companion --no-star --build-name "$VER"
+            tooling/build-apk.sh --no-companion --no-star --build-name "$VER" -f all
           }
 
       - name: Cleanup keystore
@@ -164,4 +164,5 @@ jobs:
           name: dsh-relay-arm64-apk
           path: |
             app/build/app/outputs/flutter-apk/app-arm64-release.apk
+            app/build/app/outputs/flutter-apk/app-x64-release.apk
           retention-days: 30

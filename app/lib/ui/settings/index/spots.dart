@@ -674,13 +674,6 @@ final _pages = <SettingsPageMeta>[
     keywords: (l) => l.searchKwDiagnostics,
     links: const ['diagnostics'],
   ),
-  SettingsPageMeta(
-    SettingsPageId.about,
-    title: (l) => l.hubAbout,
-    group: _help,
-    keywords: (l) => l.searchKwAbout,
-    links: const ['about'],
-  ),
   // The overview card.
   SettingsPageMeta(
     SettingsPageId.account,
@@ -1371,8 +1364,6 @@ final _rows = <SettingSpot>[
   Spots.chatTextSize,
   Spots.foldTurns,
   Spots.language,
-  Spots.askAi,
-  Spots.community,
   Spots.agents,
   Spots.addProvider,
   Spots.permissionCurrent,
@@ -1455,9 +1446,4 @@ final _rows = <SettingSpot>[
   Spots.subagentDepth,
   Spots.parallelCalls,
   Spots.commandTimeout,
-  Spots.version,
-  Spots.updateCheck,
-  Spots.updateAuto,
-  Spots.star,
-  Spots.licenses,
 ];
