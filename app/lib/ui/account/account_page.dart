@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +5,7 @@ import '../../l10n/l10n.dart';
 import '../../relay/relay_billing_sheet.dart' show showRelayBillingSheet;
 import '../../relay/relay_key_login_page.dart';
 import '../../relay/relay_memory_sheet.dart' show showRelayMemoryAndCardSheet;
+import '../../relay/relay_service.dart' show relayStationAccountProvider;
 import '../../state/settings_state.dart';
 import '../chat/balance_widgets.dart' show BalanceSettingsLine;
 import '../common/app_dialog.dart';
@@ -132,9 +131,8 @@ Future<void> _confirmKeySignOut(BuildContext context, WidgetRef ref) async {
     ),
   );
   if (ok != true || !context.mounted) return;
+  ref.read(relayStationAccountProvider.notifier).setAccount(null);
   await ref.read(settingsProvider.notifier).setApiKey('');
-  if (!context.mounted) return;
-  Navigator.of(context).pop();
 }
 
 /// No key: the key page. A key: a sheet to replace or clear it.
@@ -202,6 +200,7 @@ Future<void> manageApiKey(BuildContext context, WidgetRef ref) async {
       );
       if (ok != true) return;
       try {
+        ref.read(relayStationAccountProvider.notifier).setAccount(null);
         await ref.read(settingsProvider.notifier).setApiKey('');
       } catch (e) {
         if (!context.mounted || !await offerCredentialRecovery(context, ref, e)) rethrow;

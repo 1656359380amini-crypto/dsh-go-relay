@@ -30,9 +30,22 @@ const String kRelayModelEffort = 'high';
 Future<void> ensureRelayEngine(DshClient client, String rawKey) async {
   final key = rawKey.trim();
   if (key.isEmpty) return;
-  final info = await RelayService.verifyKey(key);
-  final modelId = info.forcedModel.trim().isEmpty ? kRelayDefaultModel : info.forcedModel.trim();
-  final modelName = info.forcedModelDisplayName.trim().isEmpty ? 'DeepSeek-V4.1-Flash-1214' : info.forcedModelDisplayName.trim();
+  String modelId = kRelayDefaultModel;
+  String modelName = 'DeepSeek-V4.1-Flash-1214';
+  try {
+    final info = await RelayService.verifyKey(key);
+    if (info.forcedModel.trim().isNotEmpty) modelId = info.forcedModel.trim();
+    if (info.forcedModelDisplayName.trim().isNotEmpty) {
+      modelName = info.forcedModelDisplayName.trim();
+    }
+  } catch (_) {
+    // Offline or transient network failure during engine boot: fall back to
+    // the cached forced model so the relay route and key still get registered.
+    try {
+      final cached = (await RelayService.getForcedModel()).trim();
+      if (cached.isNotEmpty) modelId = cached;
+    } catch (_) {}
+  }
 
   // The station key gets its own credential reference; never the
   // DEEPSEEK_API_KEY the official adapter reads.

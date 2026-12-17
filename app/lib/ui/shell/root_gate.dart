@@ -385,6 +385,9 @@ class _RootGateState extends ConsumerState<RootGate> {
     ref.listen(settingsProvider.select((s) => s.hasApiKey), (prev, next) {
       if (prev == true && next == false && _decided && _step == null) {
         _goTo(OnboardingStep.apiKey);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+        });
       }
     });
     // Setting up beside the unpack: the engine starts the moment the runtime

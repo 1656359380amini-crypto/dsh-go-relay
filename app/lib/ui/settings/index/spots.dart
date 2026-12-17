@@ -1365,7 +1365,6 @@ final _rows = <SettingSpot>[
   Spots.foldTurns,
   Spots.language,
   Spots.agents,
-  Spots.addProvider,
   Spots.permissionCurrent,
   Spots.permissionDefault,
   Spots.phoneFiles,

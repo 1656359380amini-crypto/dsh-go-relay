@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../state/settings_state.dart';
-import 'relay_key_login_page.dart';
 import 'relay_service.dart';
 
 Future<void> showRelayBillingSheet(BuildContext context) {
@@ -238,13 +237,10 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
 
   Future<void> _logoutAndSwitchKey() async {
     // Only clears the credential; NEVER touches local chats, tavern cards, or memories.
-    await ref.read(settingsProvider.notifier).setApiKey('');
+    // RootGate listens to hasApiKey -> false, switches to OnboardingStep.apiKey,
+    // and pops all routes above it back to the single mandatory RelayKeyLoginPage.
     ref.read(relayStationAccountProvider.notifier).setAccount(null);
-    if (!mounted) return;
-    Navigator.of(context).pop();
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const RelayKeyLoginPage()),
-    );
+    await ref.read(settingsProvider.notifier).setApiKey('');
   }
 
   @override

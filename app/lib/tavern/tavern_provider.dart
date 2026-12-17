@@ -108,10 +108,7 @@ final tavernPersonaSelectionProvider = FutureProvider.family<PersonaSelection, S
   return ref.watch(tavernProvider).personaSelection(chatId: chatId);
 });
 
-/// No reply can be asked for until a key is in: only DeepSeek's own channel
-/// needs the app's key; an added one brings its own (or needs none).
+/// No reply can be asked for until a relay station key is in.
 final tavernNeedsKeyProvider = Provider<bool>(
-  (ref) =>
-      ref.watch(tavernSettingsProvider.select((s) => s.activeChannel == null)) &&
-      !ref.watch(settingsProvider.select((s) => s.hasApiKey)),
+  (ref) => !ref.watch(settingsProvider.select((s) => s.hasApiKey)),
 );
