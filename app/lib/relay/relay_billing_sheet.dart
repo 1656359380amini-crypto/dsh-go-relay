@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -26,7 +25,6 @@ class _RelayBillingSheet extends ConsumerStatefulWidget {
 }
 
 class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
-  final _redeemController = TextEditingController();
   double _selectedCny = 20;
   String _supportContact = '';
   bool _loading = false;
@@ -46,7 +44,6 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _redeemController.dispose();
     super.dispose();
   }
 
@@ -96,13 +93,8 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
         _pollTimer?.cancel();
         setState(() {
           _pendingOrderNo = null;
-          _statusMsg = '支付宝到账已确认！';
+          _statusMsg = '支付宝到账已确认，已自动充值到余额。';
         });
-        if (st.activationCode != null && st.activationCode!.isNotEmpty) {
-          await _showMandatoryCopyActivationDialog(st.activationCode!, st.creditUsd, st.amountCny);
-        } else {
-          setState(() => _statusMsg = '该订单激活码已完成核销并自动销毁。');
-        }
         await _refreshAccount();
       } else if (!silent) {
         setState(() => _statusMsg = '订单 $orderNo 尚未检测到到账，完成支付宝付款后请稍候再点核验。');
@@ -111,127 +103,6 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
       if (!silent && mounted) {
         setState(() => _statusMsg = e.toString().replaceFirst('Exception: ', ''));
       }
-    }
-  }
-
-  /// Mandatory copy modal: user MUST tap Copy before the dialog can be dismissed.
-  Future<void> _showMandatoryCopyActivationDialog(String code, double creditUsd, double amountCny) async {
-    var copied = false;
-    var redeeming = false;
-    String? dialogTip;
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => PopScope(
-          canPop: copied,
-          child: AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.verified_rounded, color: Colors.green),
-                SizedBox(width: 8),
-                Text('到账成功 · 一次性防伪激活码'),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '已核验支付宝付款 ¥${amountCny.toStringAsFixed(2)}（对应额度 \$${creditUsd.toStringAsFixed(2)}）。\n请务必先复制下方一次性防伪激活码，核销入账后系统将立即自动销毁该码！',
-                  style: const TextStyle(fontSize: 13, height: 1.5),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: SelectableText(
-                    code,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                if (dialogTip != null) ...[
-                  const SizedBox(height: 10),
-                  Text(dialogTip!, style: const TextStyle(fontSize: 12, color: Colors.green)),
-                ],
-              ],
-            ),
-            actions: [
-              FilledButton.tonalIcon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: code));
-                  setDialogState(() {
-                    copied = true;
-                    dialogTip = '已复制到剪贴板，现在可以立即核销或退出弹窗。';
-                  });
-                },
-                icon: const Icon(Icons.copy_rounded, size: 18),
-                label: Text(copied ? '已复制激活码' : '一键复制激活码（必点）'),
-              ),
-              FilledButton(
-                onPressed: redeeming
-                    ? null
-                    : () async {
-                        await Clipboard.setData(ClipboardData(text: code));
-                        setDialogState(() {
-                          copied = true;
-                          redeeming = true;
-                        });
-                        try {
-                          final res = await RelayService.redeemActivationCode(_apiKey, code);
-                          await _refreshAccount();
-                          if (ctx.mounted) Navigator.of(ctx).pop();
-                          if (mounted) {
-                            setState(
-                              () => _statusMsg =
-                                  '核销成功！已到账 \$${res.creditedUsd.toStringAsFixed(2)}，该激活码已在云端永久销毁。',
-                            );
-                          }
-                        } catch (e) {
-                          setDialogState(() {
-                            redeeming = false;
-                            dialogTip = e.toString().replaceFirst('Exception: ', '');
-                          });
-                        }
-                      },
-                child: Text(redeeming ? '核销中...' : '复制并立即核销入账'),
-              ),
-              TextButton(
-                onPressed: copied ? () => Navigator.of(ctx).pop() : null,
-                child: Text(copied ? '退出弹窗' : '请先复制'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _redeemManual() async {
-    final code = _redeemController.text.trim();
-    if (code.isEmpty) return;
-    setState(() {
-      _loading = true;
-      _statusMsg = null;
-    });
-    try {
-      final res = await RelayService.redeemActivationCode(_apiKey, code);
-      _redeemController.clear();
-      await _refreshAccount();
-      if (!mounted) return;
-      setState(
-        () => _statusMsg = '兑换成功！到账 \$${res.creditedUsd.toStringAsFixed(2)}，激活码已自动销毁。',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _statusMsg = e.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -310,7 +181,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
               ),
               const SizedBox(height: 12),
             ],
-            const Text('支付宝实时充值（支付后自动弹出一次性防伪激活码）', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+            const Text('支付宝实时充值', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -338,28 +209,6 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
                 label: Text('我已完成支付 · 立即核验订单 $_pendingOrderNo'),
               ),
             ],
-            const SizedBox(height: 16),
-            const Text('激活码核销（用后自动物理销毁）', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _redeemController,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      hintText: '粘贴 RLY-... 激活码',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                FilledButton.tonal(
-                  onPressed: _loading ? null : _redeemManual,
-                  child: const Text('立即兑换'),
-                ),
-              ],
-            ),
             if (_statusMsg != null) ...[
               const SizedBox(height: 12),
               Text(_statusMsg!, style: TextStyle(fontSize: 12, color: theme.colorScheme.primary)),
@@ -368,7 +217,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
             OutlinedButton.icon(
               onPressed: _logoutAndSwitchKey,
               icon: const Icon(Icons.swap_horiz_rounded),
-              label: const Text('退出并切换 Key 登录（本地全部对话记录完整保留）'),
+              label: const Text('退出并切换 Key 登录'),
             ),
           ],
         ),
