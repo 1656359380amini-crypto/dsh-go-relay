@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/settings_state.dart';
 import '../ui/tavern/tavern_import_files.dart';
+import 'relay_role_io_sheet.dart';
 import 'relay_service.dart';
 
 Future<void> showRelayMemoryAndCardSheet(BuildContext context, {String recentTranscript = ''}) {
@@ -123,6 +124,12 @@ class _RelayMemorySheetState extends ConsumerState<_RelayMemorySheet> {
               },
               icon: const Icon(Icons.person_add_alt_1_rounded),
               label: const Text('一键导入角色卡（PNG V2/V3 / JSON / 世界书）'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => showRelayRoleIoSheet(context),
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: const Text('角色导入导出（整体 / 当前会话）'),
             ),
             const SizedBox(height: 16),
             const Text('L0 永久置顶记忆（永不遗忘的核心人设/关系约定）',
