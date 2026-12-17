@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Locked 24/7 Cloudflare Workers relay station base URL.
-const String kRelayOrigin = 'https://relay-station-v4.muzi-shop-v2.workers.dev';
+/// Locked 24/7 Cloudflare Workers relay station base URL (CN direct custom domain).
+const String kRelayOrigin = 'https://relay.creamai.top';
 const String kRelayApiBaseUrl = '$kRelayOrigin/v1';
 const String kRelayDefaultModel = 'deepseek-v4.1-flash-1214';
 const String kRelayProviderId = 'relay_station_locked';

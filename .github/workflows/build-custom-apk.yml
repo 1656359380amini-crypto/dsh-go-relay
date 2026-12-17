@@ -55,10 +55,16 @@ jobs:
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMGR=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -1)
           echo "Using sdkmanager: $SDKMGR"
-          NDK_VER=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$(dirname "$(which flutter)")/../packages/flutter_tools/gradle/src/main/groovy/flutter.groovy" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
-          echo "Detected NDK: ${NDK_VER:-27.0.12077973}"
+          TAWC_NDK=$(python3 -c 'import json; print(json.load(open("runtime/tawcroot/source.json"))["ndkVersion"])')
+          FLUTTER_GRADLE_DIR="$(dirname "$(which flutter)")/../packages/flutter_tools/gradle"
+          FLUTTER_NDK=$(grep -rhoE 'ndkVersion[^"]*"[0-9.]+"' "$FLUTTER_GRADLE_DIR" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+          echo "Tawcroot NDK: $TAWC_NDK | Flutter NDK: ${FLUTTER_NDK:-none}"
+          PKGS=("platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "ndk;$TAWC_NDK")
+          if [ -n "${FLUTTER_NDK:-}" ] && [ "$FLUTTER_NDK" != "$TAWC_NDK" ]; then
+            PKGS+=("ndk;$FLUTTER_NDK")
+          fi
           yes | "$SDKMGR" --licenses >/dev/null || true
-          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "ndk;${NDK_VER:-27.0.12077973}"
+          "$SDKMGR" --install "${PKGS[@]}"
 
       - name: Cache arm64 runtime downloads
         uses: actions/cache@v4
@@ -105,6 +111,7 @@ jobs:
         env:
           VER: ${{ inputs.version || '2.0.1' }}
         run: |
+          unset ANDROID_NDK_HOME
           chmod +x tooling/build-apk.sh
           tooling/build-apk.sh --no-companion --no-star --build-name "$VER"
 
