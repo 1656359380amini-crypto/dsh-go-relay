@@ -145,6 +145,10 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
     state = AsyncData(connection);
     await ready;
     if (!r.mounted) return null;
+    // The engine is fully up: re-apply the relay route (idempotent) in case
+    // the pre-ready write raced the host's start.
+    final readyKey = r.read(settingsProvider).apiKey;
+    if (readyKey.isNotEmpty) unawaited(_pushKey(client, readyKey));
     // Custom providers' keys kept on the phone go back in where the engine
     // lost them; never awaited (the catalog refreshes when they land).
     unawaited(
