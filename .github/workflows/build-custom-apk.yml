@@ -66,14 +66,22 @@ jobs:
           yes | "$SDKMGR" --licenses >/dev/null || true
           "$SDKMGR" --install "${PKGS[@]}"
 
-      - name: Cache arm64 runtime downloads
+      - name: Cache arm64 + x64 runtime downloads
         uses: actions/cache@v4
         with:
           path: runtime/.cache
-          key: custom-runtime-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
-          restore-keys: custom-runtime-v1-
+          key: custom-runtime-v2-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: |
+            custom-runtime-v2-
+            custom-runtime-v1-
 
       - name: Build arm64 + x64 runtime
+        env:
+          UBUNTU_MIRROR: https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release
+          NODE_MIRROR: https://nodejs.org/dist
+          NPM_REGISTRY: https://registry.npmjs.org
+          UBUNTU_ARCHIVE_AMD64: https://archive.ubuntu.com/ubuntu
+          UBUNTU_ARCHIVE_ARM64: https://ports.ubuntu.com/ubuntu-ports
         run: bash runtime/build-runtime.sh arm64-v8a x86_64
 
       - name: Prepare signing keystore (uses repo secret or auto-generated release key)
