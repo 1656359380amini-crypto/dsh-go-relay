@@ -38,7 +38,7 @@ jobs:
   flutter-check:
     name: Flutter analyze + test + build (relay)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -74,13 +74,15 @@ jobs:
         working-directory: app
         run: flutter test test/relay/ --reporter expanded
 
+      # app/android/app/build.gradle.kts 有 flavorDimensions "abi"（arm64 / x64）——不带 --flavor 时
+      # flutter 找不到 app-debug.apk（报 Gradle build failed to produce an .apk file）。
       - name: flutter build apk (debug, arm64)
         working-directory: app
-        run: flutter build apk --debug --target-platform android-arm64
+        run: flutter build apk --debug --flavor arm64 --target-platform android-arm64
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: custom-relay-debug-apk
-          path: app/build/app/outputs/flutter-apk/app-debug.apk
+          path: app/build/app/outputs/flutter-apk/app-arm64-debug.apk
           retention-days: 7
