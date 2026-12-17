@@ -38,43 +38,17 @@ class KnownAgents extends Notifier<List<KnownAgent>> {
   @override
   List<KnownAgent> build() {
     final host = _host = ref.watch(activeHostProvider);
+    // Relay 锁版（2026-12-18）：只跑 DSH，外部 Agent 全删；顺手清掉旧版本留在手机上的记录。
     unawaited(() async {
       try {
-        final stored = (await SharedPreferences.getInstance()).getString(_key(host));
-        if (stored == null || !ref.mounted || _host != host) return;
-        state = [
-          for (final row in jsonDecode(stored) as List)
-            KnownAgent(
-              id: (row as Map)['id'] as String,
-              label: row['label'] as String,
-              signInMissing: row['signInMissing'] == true,
-            ),
-        ];
+        await (await SharedPreferences.getInstance()).remove(_key(host));
       } catch (_) {}
     }());
     return const [];
   }
 
-  /// What a detection just found.
-  void keep(List<AgentBackendInfo> backends) {
-    final next = [
-      for (final b in backends)
-        if (b.installed) KnownAgent(id: b.id, label: b.label, signInMissing: b.signInMissing),
-    ];
-    if (listEquals(next, state)) return;
-    state = next;
-    final host = _host;
-    unawaited(() async {
-      try {
-        await (await SharedPreferences.getInstance()).setString(
-          _key(host),
-          jsonEncode([
-            for (final a in next) {'id': a.id, 'label': a.label, if (a.signInMissing) 'signInMissing': true},
-          ]),
-        );
-      } catch (_) {}
-    }());
-  }
+  /// Relay 锁版：不再记忆任何外部 Agent。
+  void keep(List<AgentBackendInfo> backends) {}
 }
 
 final knownAgentsProvider = NotifierProvider<KnownAgents, List<KnownAgent>>(KnownAgents.new);

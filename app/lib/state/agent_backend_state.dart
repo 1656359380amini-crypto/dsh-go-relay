@@ -38,16 +38,17 @@ class AgentBackendChoiceController extends Notifier<String?> {
 
   Future<void> _load(String key) async {
     try {
-      final stored = (await SharedPreferences.getInstance()).getString(key);
-      if (ref.mounted && _key == key && stored != null && stored.isNotEmpty) state = stored;
+      final prefs = await SharedPreferences.getInstance();
+      // Relay 锁版（2026-12-18）：外部 Agent 已全删，旧版本存下的选择一并清掉，一律回 DSH（null）。
+      await prefs.remove(key);
     } catch (_) {}
   }
 
   Future<void> select(String? backendId) async {
-    state = backendId;
+    // Relay 锁版：只有 DSH 一个引擎（null），不接受任何外部 backend 选择。
+    state = null;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      backendId == null ? await prefs.remove(_key) : await prefs.setString(_key, backendId);
+      await (await SharedPreferences.getInstance()).remove(_key);
     } catch (_) {}
   }
 }
@@ -71,24 +72,13 @@ final agentBackendsRefreshProvider = NotifierProvider<AgentBackendsRefresh, int>
 
 /// What the active Host has: null when it cannot run external agents (an
 /// older bridge, a relay Host for now, not connected).
+///
+/// Relay 锁版（2026-12-18）：本版本只跑 DSH 内置引擎。外部 Agent（Claude Agent /
+/// Codex / Antigravity / OpenCode / Gemini CLI / Qwen Code / 自定义 Agent）已整体
+/// 删除，这里永远返回空列表（DSH 是 UI 里的固定行，不在 backends 里），也不再向
+/// Host 发起检测（检测会拉起 ACP agent）。
 final agentBackendsProvider = FutureProvider.autoDispose<AgentBackendsSnapshot?>((ref) async {
-  final connection = ref.watch(activeConnectionProvider).value;
-  final bump = ref.watch(agentBackendsRefreshProvider);
-  if (connection == null || !connection.client.canReachAgentBackends) return null;
-  // Once per bump: every other read leaves the Host its detection cache
-  // (detecting an ACP agent starts it).
-  final refresher = ref.read(agentBackendsRefreshProvider.notifier);
-  final refresh = bump != refresher._answered;
-  try {
-    final snapshot = await connection.client.agentBackends(lang: _lang, refresh: refresh);
-    if (refresh) refresher._answered = bump;
-    // The places that only name the agents read them from the phone.
-    if (ref.mounted) ref.read(knownAgentsProvider.notifier).keep(snapshot.backends);
-    return snapshot;
-  } on DshRemoteException catch (error) {
-    if (error.code == 'agent-backends/unsupported') return null;
-    rethrow;
-  }
+  return const AgentBackendsSnapshot(backends: [], live: []);
 });
 
 /// The external backend the chat shows, when one is chosen and the Host has it.
