@@ -127,6 +127,8 @@ jobs:
                   name = "GoogleMavenCentralMirror"
                   url = URI.create(mirrorUrl)
               }
+              repos.google()
+              repos.gradlePluginPortal()
               rewriteOnly(repos)
           }
           gradle.beforeSettings { s ->
