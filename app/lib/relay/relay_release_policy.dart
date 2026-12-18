@@ -7,11 +7,7 @@ class RelayRechargePackage {
 }
 
 class RelayCheckoutConfig {
-  const RelayCheckoutConfig({
-    required this.alipayEnabled,
-    required this.packages,
-    required this.supportContact,
-  });
+  const RelayCheckoutConfig({required this.alipayEnabled, required this.packages, required this.supportContact});
 
   factory RelayCheckoutConfig.fromJson(Map<String, dynamic> body) {
     final packages = <double, RelayRechargePackage>{};
@@ -21,26 +17,16 @@ class RelayCheckoutConfig {
         if (row is! Map) continue;
         final amount = row['amountCny'];
         final credit = row['creditUsd'];
-        if (amount is! num ||
-            credit is! num ||
-            !amount.isFinite ||
-            !credit.isFinite ||
-            amount <= 0 ||
-            credit <= 0) {
+        if (amount is! num || credit is! num || !amount.isFinite || !credit.isFinite || amount <= 0 || credit <= 0) {
           continue;
         }
-        packages.putIfAbsent(
-          amount.toDouble(),
-          () => RelayRechargePackage(amount.toDouble(), credit.toDouble()),
-        );
+        packages.putIfAbsent(amount.toDouble(), () => RelayRechargePackage(amount.toDouble(), credit.toDouble()));
       }
     }
     return RelayCheckoutConfig(
       alipayEnabled: body['alipayEnabled'] == true,
       packages: List.unmodifiable(packages.values),
-      supportContact: body['supportContact'] is String
-          ? (body['supportContact'] as String).trim()
-          : '',
+      supportContact: body['supportContact'] is String ? (body['supportContact'] as String).trim() : '',
     );
   }
 
@@ -52,11 +38,7 @@ class RelayCheckoutConfig {
 /// No custom app schemes, cleartext or credentials in a clickable update URL.
 Uri? relayHttpsUri(String raw) {
   final uri = Uri.tryParse(raw.trim());
-  if (uri == null ||
-      !uri.hasAuthority ||
-      uri.scheme != 'https' ||
-      uri.host.isEmpty ||
-      uri.authority.contains('@')) {
+  if (uri == null || !uri.hasAuthority || uri.scheme != 'https' || uri.host.isEmpty || uri.authority.contains('@')) {
     return null;
   }
   return uri;

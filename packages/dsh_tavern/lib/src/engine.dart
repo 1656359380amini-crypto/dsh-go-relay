@@ -250,6 +250,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     this._document,
     this._config,
     this._modelClient,
+    this._localRoleForChat,
     this._counter,
     this._clock,
     this._random,
@@ -295,6 +296,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     Directory appSupport, {
     TavernModelConfig? config,
     TavernModelClient? modelClient,
+    Future<String?> Function(String chatId)? localRoleForChat,
     PromptTokenCounter counter = const EstimatedTokenCounter(),
     DateTime Function()? clock,
     double Function()? random,
@@ -303,6 +305,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     Directory('${appSupport.path}/tavern'),
     config: config,
     modelClient: modelClient,
+    localRoleForChat: localRoleForChat,
     counter: counter,
     clock: clock,
     random: random,
@@ -315,6 +318,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     Directory directory, {
     TavernModelConfig? config,
     TavernModelClient? modelClient,
+    Future<String?> Function(String chatId)? localRoleForChat,
     PromptTokenCounter counter = const EstimatedTokenCounter(),
     DateTime Function()? clock,
     double Function()? random,
@@ -330,6 +334,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         identity,
         config: config,
         modelClient: modelClient,
+        localRoleForChat: localRoleForChat,
         counter: counter,
         clock: clock,
         random: random,
@@ -348,6 +353,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     String identity, {
     TavernModelConfig? config,
     TavernModelClient? modelClient,
+    Future<String?> Function(String chatId)? localRoleForChat,
     PromptTokenCounter counter = const EstimatedTokenCounter(),
     DateTime Function()? clock,
     double Function()? random,
@@ -400,6 +406,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
           document,
           config ?? TavernModelConfig(apiKey: () async => null),
           modelClient ?? TavernModelClient(),
+          localRoleForChat,
           counter,
           now,
           random ?? Random.secure().nextDouble,
@@ -436,6 +443,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   TavernModelConfig _config;
   Object _authoringConfigVersion = Object();
   final TavernModelClient _modelClient;
+  final Future<String?> Function(String)? _localRoleForChat;
   final PromptTokenCounter _counter;
   final DateTime Function() _clock;
   final double Function() _random;
@@ -2102,10 +2110,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       }
       group['order'] = [
         for (final id in captured)
-          if (byId[id] case final previous?)
-            {...previous, 'identifier': id}
-          else
-            {'identifier': id, 'enabled': true},
+          if (byId[id] case final previous?) {...previous, 'identifier': id} else {'identifier': id, 'enabled': true},
       ];
       return _savePresetEdit(original, raw);
     });
@@ -2179,13 +2184,14 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       _operation(() => _resolvePreset(chatId == null ? null : _store.chat(chatId)).selection);
 
   @override
-  Future<void> updateDefaultPresetNumbers(Map<String, num> fields) => _operation(() =>
-      _presetQueue.updateNumbers(fields, (changes) {
-        // A user or script may have a working preset that differs from the selected library record.
-        final current = _effectiveReadSettings()['preset'];
-        final base = current is Map<String, Object?> && current.isNotEmpty ? current : ChatPreset.stDefault().raw;
-        return _setSettingsCaptured({'preset': changes}, globalPresetBase: base);
-      }));
+  Future<void> updateDefaultPresetNumbers(Map<String, num> fields) => _operation(
+    () => _presetQueue.updateNumbers(fields, (changes) {
+      // A user or script may have a working preset that differs from the selected library record.
+      final current = _effectiveReadSettings()['preset'];
+      final base = current is Map<String, Object?> && current.isNotEmpty ? current : ChatPreset.stDefault().raw;
+      return _setSettingsCaptured({'preset': changes}, globalPresetBase: base);
+    }),
+  );
 
   @override
   Future<void> setDefaultPreset(String? presetId) => _operation(
@@ -4814,7 +4820,22 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       await Future<void>.delayed(Duration.zero);
       turn.cancellation.check();
       _requireOrdinaryOwnership(this, turn, StoredToolPhase.native);
+      // Resolve scoped role data only for an admitted generation, never a
+      // preview. A before-main/after-main injection travels with this request
+      // but is not inserted into the application chat's stored messages.
+      final localRole = await _localRoleForChat?.call(chatId);
+      turn.cancellation.check();
+      _requireOrdinaryOwnership(this, turn, StoredToolPhase.native);
       final injections = [
+        if (localRole != null && localRole.isNotEmpty)
+          PromptInjection(
+            fragment: PromptFragment(
+              localRole,
+              const PromptSource('localRole', 'local-role-snapshot', label: '本机角色'),
+              expandMacros: false,
+            ),
+            placement: PromptPlacement.afterMain,
+          ),
         ..._finishInjections(initialInjections, world, deepseek: turn.config.deepseek),
         ...?scriptInjections?.prompts,
         ..._stateTurnInjections(turn),
@@ -5917,6 +5938,7 @@ class _DisplayContext {
         sentAt: node.message.at,
       );
     }
+
     ({int index, MacroMessage message})? entry(StoredNode? node) =>
         node == null ? null : (index: node.depth - 1, message: message(node));
     return MacroHistorySnapshot(

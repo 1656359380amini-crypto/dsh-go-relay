@@ -15,10 +15,7 @@ const String kRelayDefaultModel = 'deepseek-v4.1-flash-1214';
 const String kRelayProviderId = 'relay_station_locked';
 const String kRelayRouteId = 'relay-station';
 const String kRelayApiKeyRef = 'RELAY_STATION_API_KEY';
-const String kRelayAppVersion = String.fromEnvironment(
-  'DSH_APP_VERSION',
-  defaultValue: '2.0.1',
-);
+const String kRelayAppVersion = String.fromEnvironment('DSH_APP_VERSION', defaultValue: '2.0.1');
 
 const String _kDeviceIdPref = 'relay_client_device_id';
 const String _kForcedModelPref = 'relay_forced_model';
@@ -81,8 +78,7 @@ class RelayAccountInfo {
     maxDevices: (j['maxDevices'] as num?)?.toInt() ?? 3,
     boundDevices: (j['boundDevices'] as num?)?.toInt() ?? 1,
     forcedModel: (j['forcedModel'] as String?) ?? kRelayDefaultModel,
-    forcedModelDisplayName:
-        (j['forcedModelDisplayName'] as String?) ?? 'DeepSeek V4.1 1214',
+    forcedModelDisplayName: (j['forcedModelDisplayName'] as String?) ?? 'DeepSeek V4.1 1214',
     alipayEnabled: j['alipayEnabled'] == true,
     period: (j['period'] as String?) ?? '',
     nextSwitchAtMs: (j['nextSwitchAtMs'] as num?)?.toInt(),
@@ -152,9 +148,7 @@ class RelayForcedUpdateInfo {
   Uri? get downloadUri => relayHttpsUri(downloadUrl);
   Uri? get backupUri => relayHttpsUri(backupUrl);
   bool get hasDownloadOption =>
-      (downloadUri != null &&
-          RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256.trim())) ||
-      backupUri != null;
+      (downloadUri != null && RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256.trim())) || backupUri != null;
 
   /// Parses the `/v1/app/update-check` body; null when there is nothing to offer.
   static RelayForcedUpdateInfo? tryParse(Map<String, dynamic> body) {
@@ -176,21 +170,17 @@ class RelayForcedUpdateInfo {
 class RelayService {
   static Future<String>? _deviceId;
 
-  static Future<String> getDeviceId() => _deviceId ??= _loadDeviceId()
-      .catchError((Object error, StackTrace trace) {
-        _deviceId = null;
-        Error.throwWithStackTrace(error, trace);
-      });
+  static Future<String> getDeviceId() => _deviceId ??= _loadDeviceId().catchError((Object error, StackTrace trace) {
+    _deviceId = null;
+    Error.throwWithStackTrace(error, trace);
+  });
 
   static Future<String> _loadDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
     var id = prefs.getString(_kDeviceIdPref);
     if (id == null || id.isEmpty) {
       final rnd = Random.secure();
-      final hex = List.generate(
-        16,
-        (_) => rnd.nextInt(256).toRadixString(16).padLeft(2, '0'),
-      ).join();
+      final hex = List.generate(16, (_) => rnd.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       id = 'dsh-$hex';
       await prefs.setString(_kDeviceIdPref, id);
     }
@@ -222,8 +212,7 @@ class RelayService {
     Duration timeout = const Duration(seconds: 15),
     http.Client? transport,
   }) async {
-    final uri = Uri.parse('$kRelayApiBaseUrl$path')
-        .replace(queryParameters: query.isEmpty ? null : query);
+    final uri = Uri.parse('$kRelayApiBaseUrl$path').replace(queryParameters: query.isEmpty ? null : query);
     final client = transport ?? http.Client();
     try {
       final req = http.Request(method, uri)..followRedirects = false;
@@ -232,10 +221,7 @@ class RelayService {
         req.headers['Content-Type'] = 'application/json';
         req.body = jsonEncode(data);
       }
-      return await client
-          .send(req)
-          .then(http.Response.fromStream)
-          .timeout(timeout);
+      return await client.send(req).then(http.Response.fromStream).timeout(timeout);
     } finally {
       if (transport == null) client.close();
     }
@@ -249,43 +235,28 @@ class RelayService {
     } on FormatException {
       // A CDN or proxy may answer with a non-JSON error page.
     }
-    if (res.statusCode == 200 && body != null && body['ok'] == true)
-      return body;
+    if (res.statusCode == 200 && body != null && body['ok'] == true) return body;
     final raw = body?['error'];
     final detail = raw is Map ? raw['message'] : raw;
-    throw Exception(
-      detail is String && detail.trim().isNotEmpty
-          ? detail
-          : '$fallback (HTTP ${res.statusCode})',
-    );
+    throw Exception(detail is String && detail.trim().isNotEmpty ? detail : '$fallback (HTTP ${res.statusCode})');
   }
 
+  static bool isStationKey(String raw) => RegExp(r'^sk-relay-[0-9a-fA-F]{48}$').hasMatch(raw.trim());
+
   /// This verifies the key type with the station; only the station authorizes it.
-  static Future<RelayAccountInfo> verifyKey(
-    String rawKey, {
-    http.Client? transport,
-  }) async {
+  static Future<RelayAccountInfo> verifyKey(String rawKey, {http.Client? transport}) async {
     final clean = rawKey.trim();
-    if (!RegExp(r'^sk-relay-[0-9a-fA-F]{48}$').hasMatch(clean)) {
+    if (!isStationKey(clean)) {
       throw Exception('请输入中转站签发的客户端 Key (sk-relay-...)');
     }
-    final res = await _request(
-      'GET',
-      '/auth/me',
-      key: clean,
-      transport: transport,
-    );
+    final res = await _request('GET', '/auth/me', key: clean, transport: transport);
     final info = RelayAccountInfo.fromJson(_body(res, 'Key 校验失败'));
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kForcedModelPref, info.forcedModel);
     return info;
   }
 
-  static Future<RelayAlipayOrder> createAlipayOrder(
-    String rawKey,
-    double amountCny, {
-    http.Client? transport,
-  }) async {
+  static Future<RelayAlipayOrder> createAlipayOrder(String rawKey, double amountCny, {http.Client? transport}) async {
     final body = _body(
       await _request(
         'POST',
@@ -311,12 +282,7 @@ class RelayService {
     http.Client? transport,
   }) async {
     final body = _body(
-      await _request(
-        'GET',
-        '/pay/alipay/status/${Uri.encodeComponent(orderNo)}',
-        key: rawKey,
-        transport: transport,
-      ),
+      await _request('GET', '/pay/alipay/status/${Uri.encodeComponent(orderNo)}', key: rawKey, transport: transport),
       '查询订单失败',
     );
     if (body['orderNo'] != orderNo) throw Exception('返回的订单号不一致，请稍后查询。');
@@ -328,14 +294,8 @@ class RelayService {
     );
   }
 
-  static Future<RelayCheckoutConfig> fetchCheckoutConfig({
-    http.Client? transport,
-  }) async => RelayCheckoutConfig.fromJson(
-    _body(
-      await _request('GET', '/client/bootstrap', transport: transport),
-      '充值设置暂不可用',
-    ),
-  );
+  static Future<RelayCheckoutConfig> fetchCheckoutConfig({http.Client? transport}) async =>
+      RelayCheckoutConfig.fromJson(_body(await _request('GET', '/client/bootstrap', transport: transport), '充值设置暂不可用'));
 
   static Future<RelayForcedUpdateInfo?> checkForcedUpdate(
     String rawKey, {
@@ -346,10 +306,7 @@ class RelayService {
     if (clean.isEmpty) return null;
     try {
       final actual = installedVersion?.trim();
-      final ver =
-          (actual != null && actual.isNotEmpty ? actual : kRelayAppVersion)
-              .split('+')
-              .first;
+      final ver = (actual != null && actual.isNotEmpty ? actual : kRelayAppVersion).split('+').first;
       final res = await _request(
         'GET',
         '/app/update-check',
@@ -373,10 +330,7 @@ class RelayService {
 
   static Future<void> savePinnedMemories(List<String> items) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      _kPinnedMemoriesPref,
-      items.where((e) => e.trim().isNotEmpty).toList(),
-    );
+    await prefs.setStringList(_kPinnedMemoriesPref, items.where((e) => e.trim().isNotEmpty).toList());
   }
 
   static Future<String> loadCompressedSummary() async {
@@ -391,11 +345,7 @@ class RelayService {
 
   /// Generates a structured story memory summary via the relay model on demand
   /// (never truncates active conversation history unless the user explicitly asks).
-  static Future<String> compressStoryMemory(
-    String rawKey,
-    String existingSummary,
-    String recentExcerpt,
-  ) async {
+  static Future<String> compressStoryMemory(String rawKey, String existingSummary, String recentExcerpt) async {
     final headers = await buildAuthHeaders(rawKey);
     final model = await getForcedModel();
     final res = await http
@@ -425,9 +375,7 @@ class RelayService {
       throw Exception('记忆压缩请求失败 (HTTP ${res.statusCode})');
     }
     final choices = body['choices'] as List<dynamic>? ?? const [];
-    final first = choices.isNotEmpty
-        ? choices.first as Map<String, dynamic>
-        : const {};
+    final first = choices.isNotEmpty ? choices.first as Map<String, dynamic> : const {};
     final msg = first['message'] as Map<String, dynamic>? ?? const {};
     final text = (msg['content'] as String?)?.trim() ?? '';
     if (text.isEmpty) throw Exception('未生成有效记忆摘要');
@@ -448,9 +396,7 @@ class RelayService {
 
   static Future<void> importMemoryBackupJson(String rawJson) async {
     final parsed = jsonDecode(rawJson) as Map<String, dynamic>;
-    final pins = (parsed['pinnedMemories'] as List<dynamic>? ?? const [])
-        .map((e) => e.toString())
-        .toList();
+    final pins = (parsed['pinnedMemories'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList();
     final summary = (parsed['compressedSummary'] as String?) ?? '';
     await savePinnedMemories(pins);
     await saveCompressedSummary(summary);
@@ -468,9 +414,7 @@ class RelayAccountNotifier extends Notifier<RelayAccountInfo?> {
         if (!ref.mounted) return;
         try {
           final info = await RelayService.verifyKey(key);
-          if (ref.mounted &&
-              epoch == _refreshEpoch &&
-              ref.read(settingsProvider).apiKey.trim() == key) {
+          if (ref.mounted && epoch == _refreshEpoch && ref.read(settingsProvider).apiKey.trim() == key) {
             state = info;
           }
         } catch (_) {}
@@ -485,7 +429,4 @@ class RelayAccountNotifier extends Notifier<RelayAccountInfo?> {
   }
 }
 
-final relayStationAccountProvider =
-    NotifierProvider<RelayAccountNotifier, RelayAccountInfo?>(
-      RelayAccountNotifier.new,
-    );
+final relayStationAccountProvider = NotifierProvider<RelayAccountNotifier, RelayAccountInfo?>(RelayAccountNotifier.new);

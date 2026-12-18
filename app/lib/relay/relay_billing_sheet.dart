@@ -10,13 +10,12 @@ import '../state/settings_state.dart';
 import 'relay_release_policy.dart';
 import 'relay_service.dart';
 
-Future<void> showRelayBillingSheet(BuildContext context) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => const _RelayBillingSheet(),
-    );
+Future<void> showRelayBillingSheet(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  builder: (_) => const _RelayBillingSheet(),
+);
 
 class _RelayBillingSheet extends ConsumerStatefulWidget {
   const _RelayBillingSheet();
@@ -68,9 +67,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
   }
 
   String? _pendingPref(RelayAccountInfo? account) =>
-      account == null || account.userId <= 0
-      ? null
-      : 'relay_checkout_pending_${account.userId}';
+      account == null || account.userId <= 0 ? null : 'relay_checkout_pending_${account.userId}';
 
   Future<void> _rememberOrder(String? pref, String? order) async {
     if (pref == null) return;
@@ -102,15 +99,9 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
         final pref = _pendingPref(account);
         if (pref != null) {
           try {
-            final last = (await SharedPreferences.getInstance()).getString(
-              pref,
-            );
+            final last = (await SharedPreferences.getInstance()).getString(pref);
             if (!mounted || key != _key) return;
-            if (_orderNo == null &&
-                !_creating &&
-                !_checking &&
-                last != null &&
-                last.isNotEmpty) {
+            if (_orderNo == null && !_creating && !_checking && last != null && last.isNotEmpty) {
               setState(() => _orderNo = last);
               _startPolling();
             }
@@ -122,8 +113,9 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
       setState(() {
         _config = config;
         _checkoutUnavailable = false;
-        if (!config.packages.any((p) => p.amountCny == _selectedCny))
+        if (!config.packages.any((p) => p.amountCny == _selectedCny)) {
           _selectedCny = config.packages.firstOrNull?.amountCny;
+        }
       });
     } catch (_) {
       if (mounted && key == _key) setState(() => _checkoutUnavailable = true);
@@ -159,17 +151,14 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
       setState(() {
         _orderNo = reply.orderNo;
         _paymentUri = url;
-        _status = url == null
-            ? '订单已创建，但支付链接无效。不要重复下单，请先查订单。'
-            : '已创建订单，付款后回到这里核验。';
+        _status = url == null ? '订单已创建，但支付链接无效。不要重复下单，请先查订单。' : '已创建订单，付款后回到这里核验。';
       });
       await _rememberOrder(pref, reply.orderNo);
       if (!mounted || key != _key || _orderNo != reply.orderNo) return;
       _startPolling();
       if (url != null) await _openPayment(url);
     } catch (e) {
-      if (mounted && key == _key)
-        setState(() => _status = _message(e, '暂时无法创建订单，请先查网站订单再重试。'));
+      if (mounted && key == _key) setState(() => _status = _message(e, '暂时无法创建订单，请先查网站订单再重试。'));
     } finally {
       if (mounted) setState(() => _creating = false);
     }
@@ -179,8 +168,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
     try {
       if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
     } catch (_) {}
-    if (mounted && _orderNo != null)
-      setState(() => _status = '没能打开支付宝。可以重开同一笔订单，不用再下单。');
+    if (mounted && _orderNo != null) setState(() => _status = '没能打开支付宝。可以重开同一笔订单，不用再下单。');
   }
 
   void _startPolling() {
@@ -222,14 +210,9 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
           };
         });
         await _rememberOrder(pref, null);
-        if (mounted && key == _key && state == RelayPaymentState.paid)
-          await _refresh();
+        if (mounted && key == _key && state == RelayPaymentState.paid) await _refresh();
       } else if (!silent) {
-        setState(
-          () => _status = state == RelayPaymentState.pending
-              ? '还未确认到账，请稍后再查这笔订单。'
-              : '暂时无法确认订单状态，请稍后再查。',
-        );
+        setState(() => _status = state == RelayPaymentState.pending ? '还未确认到账，请稍后再查这笔订单。' : '暂时无法确认订单状态，请稍后再查。');
       }
     } catch (e) {
       if (!silent && mounted && key == _key && _orderNo == order) {
@@ -242,9 +225,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
 
   static String _message(Object e, String fallback) {
     final text = e.toString();
-    return text.startsWith('Exception: ')
-        ? text.substring('Exception: '.length)
-        : fallback;
+    return text.startsWith('Exception: ') ? text.substring('Exception: '.length) : fallback;
   }
 
   Future<void> _switchKey() async {
@@ -252,39 +233,25 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
     await ref.read(settingsProvider.notifier).setApiKey('');
   }
 
-  String _cny(double v) =>
-      v == v.truncateToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+  String _cny(double v) => v == v.truncateToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(relayStationAccountProvider);
     final config = _config;
-    final selected = config?.packages
-        .where((p) => p.amountCny == _selectedCny)
-        .firstOrNull;
-    final checkout =
-        account?.alipayEnabled == true &&
-        config?.alipayEnabled == true &&
-        !_checkoutUnavailable;
+    final selected = config?.packages.where((p) => p.amountCny == _selectedCny).firstOrNull;
+    final checkout = account?.alipayEnabled == true && config?.alipayEnabled == true && !_checkoutUnavailable;
     final theme = Theme.of(context);
     final period = account?.period ?? '';
     final next = account?.nextSwitchAtMs;
     final nextBeijing = next == null
         ? null
-        : DateTime.fromMillisecondsSinceEpoch(
-            next,
-            isUtc: true,
-          ).add(const Duration(hours: 8));
+        : DateTime.fromMillisecondsSinceEpoch(next, isUtc: true).add(const Duration(hours: 8));
     final nextTime = nextBeijing == null
         ? ''
         : ' · 下次切换 ${nextBeijing.hour.toString().padLeft(2, '0')}:${nextBeijing.minute.toString().padLeft(2, '0')}（北京时间）';
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
+      padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(context).viewInsets.bottom + 24),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -292,9 +259,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
           children: [
             Row(
               children: [
-                Expanded(
-                  child: Text('账户与充值', style: theme.textTheme.titleLarge),
-                ),
+                Expanded(child: Text('账户与充值', style: theme.textTheme.titleLarge)),
                 IconButton(
                   tooltip: '刷新账户',
                   onPressed: _refreshing ? null : _refresh,
@@ -310,25 +275,16 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      account?.accountEmailMasked ?? '账户暂未刷新',
-                      style: theme.textTheme.labelLarge,
-                    ),
+                    Text(account?.accountEmailMasked ?? '账户暂未刷新', style: theme.textTheme.labelLarge),
                     const SizedBox(height: 6),
                     Text(
-                      account == null
-                          ? '余额未读取'
-                          : '余额  \$${account.balanceUsd.toStringAsFixed(4)}',
+                      account == null ? '余额未读取' : '余额  \$${account.balanceUsd.toStringAsFixed(4)}',
                       style: theme.textTheme.headlineSmall,
                     ),
                     if (account != null) ...[
-                      Text(
-                        '${account.forcedModelDisplayName} · 绑定设备 ${account.boundDevices}/${account.maxDevices}',
-                      ),
-                      if (period == 'peak' || period == 'offpeak')
-                        Text('${period == 'peak' ? '峰时' : '低谷'}$nextTime'),
-                      if (account.estimatedTurnsPeak != null ||
-                          account.estimatedTurnsOffpeak != null)
+                      Text('${account.forcedModelDisplayName} · 绑定设备 ${account.boundDevices}/${account.maxDevices}'),
+                      if (period == 'peak' || period == 'offpeak') Text('${period == 'peak' ? '峰时' : '低谷'}$nextTime'),
+                      if (account.estimatedTurnsPeak != null || account.estimatedTurnsOffpeak != null)
                         Text(
                           '预计可聊 ${account.estimatedTurnsPeak ?? '—'} 轮（峰）／${account.estimatedTurnsOffpeak ?? '—'} 轮（谷）',
                         ),
@@ -341,14 +297,8 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
             if (_orderNo != null) ...[
               Text('待核验订单：$_orderNo', style: theme.textTheme.titleSmall),
               if (_paymentUri case final uri?)
-                TextButton(
-                  onPressed: _creating ? null : () => _openPayment(uri),
-                  child: const Text('重新打开同一笔支付'),
-                ),
-              OutlinedButton(
-                onPressed: _checking ? null : _checkOrder,
-                child: const Text('查询到账'),
-              ),
+                TextButton(onPressed: _creating ? null : () => _openPayment(uri), child: const Text('重新打开同一笔支付')),
+              OutlinedButton(onPressed: _checking ? null : _checkOrder, child: const Text('查询到账')),
             ] else if (checkout && config!.packages.isNotEmpty) ...[
               Text('充值档位', style: theme.textTheme.titleSmall),
               const SizedBox(height: 8),
@@ -360,41 +310,25 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
                     ChoiceChip(
                       label: Text('¥${_cny(pkg.amountCny)}'),
                       selected: pkg.amountCny == _selectedCny,
-                      onSelected: _creating
-                          ? null
-                          : (_) => setState(() => _selectedCny = pkg.amountCny),
+                      onSelected: _creating ? null : (_) => setState(() => _selectedCny = pkg.amountCny),
                     ),
                 ],
               ),
               if (selected != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    '预计到账  \$${selected.creditUsd.toStringAsFixed(4)}',
-                  ),
+                  child: Text('预计到账  \$${selected.creditUsd.toStringAsFixed(4)}'),
                 ),
-              FilledButton(
-                onPressed: _canCreate(account, config) ? _createOrder : null,
-                child: const Text('用支付宝充值'),
-              ),
+              FilledButton(onPressed: _canCreate(account, config) ? _createOrder : null, child: const Text('用支付宝充值')),
             ] else if (!_refreshing)
               Text(_checkoutUnavailable ? '暂时无法读取充值配置，联网后再刷新。' : '当前未开放客户端充值。'),
-            if (_status != null) ...[
-              const SizedBox(height: 8),
-              Semantics(liveRegion: true, child: Text(_status!)),
-            ],
+            if (_status != null) ...[const SizedBox(height: 8), Semantics(liveRegion: true, child: Text(_status!))],
             if (config?.supportContact.isNotEmpty == true) ...[
               const SizedBox(height: 10),
-              Text(
-                '客服：${config!.supportContact}',
-                style: theme.textTheme.bodySmall,
-              ),
+              Text('客服：${config!.supportContact}', style: theme.textTheme.bodySmall),
             ],
             const Divider(height: 28),
-            TextButton(
-              onPressed: _creating ? null : _switchKey,
-              child: const Text('退出并切换 Key'),
-            ),
+            TextButton(onPressed: _creating ? null : _switchKey, child: const Text('退出并切换 Key')),
           ],
         ),
       ),

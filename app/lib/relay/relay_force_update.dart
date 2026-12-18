@@ -27,23 +27,12 @@ Future<void> showRelayUpdateDialog(
     barrierDismissible: !info.forceUpdate,
     builder: (_) => PopScope(
       canPop: !info.forceUpdate,
-      child: RelayUpdateDialog(
-        info: info,
-        installer: installer,
-        checkAgain: checkAgain,
-      ),
+      child: RelayUpdateDialog(info: info, installer: installer, checkAgain: checkAgain),
     ),
   );
 }
 
-enum _Phase {
-  prompt,
-  downloading,
-  verifying,
-  needsPermission,
-  installing,
-  failed,
-}
+enum _Phase { prompt, downloading, verifying, needsPermission, installing, failed }
 
 class RelayUpdateDialog extends StatefulWidget {
   const RelayUpdateDialog({
@@ -174,10 +163,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
     InstallStatus.storage => ('手机存储空间不足，请清理后点“重试安装”。', false),
     InstallStatus.invalid => ('安装包损坏或不是有效的安装包，已丢弃，请重试下载。', true),
     InstallStatus.blocked => ('系统或安全软件拦截了安装。请在系统弹窗中允许，或使用备用方式。', false),
-    InstallStatus.conflict || InstallStatus.failure => (
-      '安装失败${r.message == null ? '' : '：${r.message}'}',
-      false,
-    ),
+    InstallStatus.conflict || InstallStatus.failure => ('安装失败${r.message == null ? '' : '：${r.message}'}', false),
   };
 
   Future<void> _install() async {
@@ -188,38 +174,30 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
     try {
       if (!await inst.canRequestInstalls()) {
         if (mounted) setState(() => _phase = _Phase.needsPermission);
-        if (!await inst.openInstallPermission())
-          _fail('无法打开安装权限设置，请在系统设置允许后重试。');
+        if (!await inst.openInstallPermission()) _fail('无法打开安装权限设置，请在系统设置允许后重试。');
         return;
       }
       if (mounted) setState(() => _phase = _Phase.installing);
       final inspection = await inst.inspect(apk.path);
       if (!inspection.valid) return _fail('安装包无法解析，已丢弃，请重试下载。', discard: true);
-      if (!inspection.samePackage)
-        return _fail('这不是本应用的安装包，已丢弃。', discard: true);
+      if (!inspection.samePackage) return _fail('这不是本应用的安装包，已丢弃。', discard: true);
       if (inspection.signatureMatches != true) {
         return _fail('无法确认安装包与当前版本使用同一签名，已停止安装。', discard: true);
       }
       final installed = await inst.installedApp();
       final installedCode = installed.versionCode;
       final archiveCode = inspection.versionCode;
-      if (installedCode == null ||
-          archiveCode == null ||
-          archiveCode < installedCode) {
+      if (installedCode == null || archiveCode == null || archiveCode < installedCode) {
         return _fail('无法确认安装包不是降级版本，已停止安装。', discard: true);
       }
-      final expected = _info.latestVersion.trim().replaceFirst(
-        RegExp(r'^v', caseSensitive: false),
-        '',
-      );
+      final expected = _info.latestVersion.trim().replaceFirst(RegExp(r'^v', caseSensitive: false), '');
       if (expected.isNotEmpty && inspection.versionName != expected) {
         return _fail('安装包版本与更新公告不一致，已停止安装。', discard: true);
       }
       final result = await inst.install(apk.path);
       if (!mounted) return;
       final (message, discard) = _installMessage(result);
-      if (result.status != InstallStatus.success)
-        _fail(message, discard: discard);
+      if (result.status != InstallStatus.success) _fail(message, discard: discard);
     } catch (_) {
       if (mounted) _fail('未能完成安装，请在系统提示消失后重试。');
     } finally {
@@ -231,8 +209,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
     if (discard) {
       final f = _apk;
       _apk = null;
-      if (f != null)
-        unawaited(f.delete().then<void>((_) {}, onError: (Object _) {}));
+      if (f != null) unawaited(f.delete().then<void>((_) {}, onError: (Object _) {}));
     }
     if (!mounted) return;
     setState(() {
@@ -275,11 +252,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
   @override
   Widget build(BuildContext context) {
     final force = widget.info.forceUpdate || _info.forceUpdate;
-    final busy =
-        _checking ||
-        _phase == _Phase.downloading ||
-        _phase == _Phase.verifying ||
-        _phase == _Phase.installing;
+    final busy = _checking || _phase == _Phase.downloading || _phase == _Phase.verifying || _phase == _Phase.installing;
     return AlertDialog(
       title: Row(
         children: [
@@ -296,15 +269,10 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
             if (force)
               const Padding(
                 padding: EdgeInsets.only(bottom: 8),
-                child: Text(
-                  '本次为必须更新：更新后才能继续使用。',
-                  style: TextStyle(fontSize: 12, color: Colors.redAccent),
-                ),
+                child: Text('本次为必须更新：更新后才能继续使用。', style: TextStyle(fontSize: 12, color: Colors.redAccent)),
               ),
             Text(
-              _info.changelog.isNotEmpty
-                  ? _info.changelog
-                  : '请更新到最新版本。聊天记录与角色卡保存在本机，覆盖安装不会丢失。',
+              _info.changelog.isNotEmpty ? _info.changelog : '请更新到最新版本。聊天记录与角色卡保存在本机，覆盖安装不会丢失。',
               style: const TextStyle(fontSize: 13, height: 1.5),
             ),
             const SizedBox(height: 12),
@@ -321,16 +289,11 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
       case _Phase.prompt:
         return [
           if (!_canDownloadInApp)
-            const Text(
-              '暂没有可校验的安装包。请重新检查更新，或使用可用的备用下载。',
-              style: TextStyle(fontSize: 12, color: Colors.orange),
-            ),
+            const Text('暂没有可校验的安装包。请重新检查更新，或使用可用的备用下载。', style: TextStyle(fontSize: 12, color: Colors.orange)),
         ];
       case _Phase.downloading:
         final total = _total;
-        final ratio = (total != null && total > 0)
-            ? (_received / total).clamp(0.0, 1.0)
-            : null;
+        final ratio = (total != null && total > 0) ? (_received / total).clamp(0.0, 1.0) : null;
         return [
           LinearProgressIndicator(value: ratio),
           const SizedBox(height: 6),
@@ -348,12 +311,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
           const Text('正在校验安装包…', style: TextStyle(fontSize: 12)),
         ];
       case _Phase.needsPermission:
-        return [
-          const Text(
-            '请在系统设置里允许本应用“安装未知应用”，返回后会自动继续安装。',
-            style: TextStyle(fontSize: 12),
-          ),
-        ];
+        return [const Text('请在系统设置里允许本应用“安装未知应用”，返回后会自动继续安装。', style: TextStyle(fontSize: 12))];
       case _Phase.installing:
         return [
           const LinearProgressIndicator(),
@@ -361,53 +319,24 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
           const Text('正在调用系统安装器…', style: TextStyle(fontSize: 12)),
         ];
       case _Phase.failed:
-        return [
-          Text(
-            _message,
-            style: const TextStyle(fontSize: 12, color: Colors.redAccent),
-          ),
-        ];
+        return [Text(_message, style: const TextStyle(fontSize: 12, color: Colors.redAccent))];
     }
   }
 
   List<Widget> _actions({required bool force, required bool busy}) {
     final backup = _info.backupUri;
     return [
-      if (!force && !busy)
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('稍后再说'),
-        ),
-      if (_phase == _Phase.downloading)
-        TextButton(
-          onPressed: () => _cancel?.cancel(),
-          child: const Text('取消下载'),
-        ),
+      if (!force && !busy) TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('稍后再说')),
+      if (_phase == _Phase.downloading) TextButton(onPressed: () => _cancel?.cancel(), child: const Text('取消下载')),
       if (_phase == _Phase.needsPermission)
-        FilledButton(
-          onPressed: () => unawaited(widget.installer.openInstallPermission()),
-          child: const Text('打开设置'),
-        ),
-      if (_phase == _Phase.failed ||
-          (_phase == _Phase.prompt && !_canDownloadInApp)) ...[
-        if (widget.checkAgain != null)
-          TextButton(
-            onPressed: busy ? null : _recheck,
-            child: const Text('重新检查更新'),
-          ),
-        if (backup != null)
-          TextButton(
-            onPressed: busy ? null : () => _openBackup(backup),
-            child: const Text('备用下载'),
-          ),
+        FilledButton(onPressed: () => unawaited(widget.installer.openInstallPermission()), child: const Text('打开设置')),
+      if (_phase == _Phase.failed || (_phase == _Phase.prompt && !_canDownloadInApp)) ...[
+        if (widget.checkAgain != null) TextButton(onPressed: busy ? null : _recheck, child: const Text('重新检查更新')),
+        if (backup != null) TextButton(onPressed: busy ? null : () => _openBackup(backup), child: const Text('备用下载')),
       ],
-      if (_phase == _Phase.prompt && _canDownloadInApp)
-        FilledButton(onPressed: _start, child: const Text('立即下载并安装')),
+      if (_phase == _Phase.prompt && _canDownloadInApp) FilledButton(onPressed: _start, child: const Text('立即下载并安装')),
       if (_phase == _Phase.failed && _canDownloadInApp)
-        FilledButton(
-          onPressed: _apk != null ? _install : _start,
-          child: Text(_apk != null ? '重试安装' : '重试下载'),
-        ),
+        FilledButton(onPressed: _apk != null ? _install : _start, child: Text(_apk != null ? '重试安装' : '重试下载')),
     ];
   }
 }

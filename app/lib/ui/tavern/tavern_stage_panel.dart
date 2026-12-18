@@ -40,6 +40,7 @@ import 'tavern_lorebooks_page.dart';
 import 'tavern_message_edit_page.dart';
 import 'tavern_pack_bindings_page.dart';
 import 'tavern_model_rows.dart';
+import '../../relay/relay_role_io_sheet.dart';
 import 'tavern_personas.dart';
 import 'tavern_presets_page.dart';
 import 'tavern_runs_page.dart';
@@ -266,6 +267,13 @@ class _Session extends ConsumerWidget {
               title: l10n.tavernPersona,
               value: Text(persona?.name ?? l10n.tavernPersonaNone),
               onTap: busy ? null : () => unawaited(showTavernPersonaPicker(context, chatId)),
+            ),
+            SettingsTile(
+              key: const ValueKey('relay-role-backup'),
+              icon: AppIcons.profile,
+              tinted: false,
+              title: '导入／导出角色',
+              onTap: busy ? null : () => unawaited(showRelayRoleIoSheet(context, tavernChatId: chatId)),
             ),
             SettingsTile(
               key: const ValueKey('tavern-chat-preset'),

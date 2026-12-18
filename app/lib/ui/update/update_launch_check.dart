@@ -56,26 +56,14 @@ class _UpdateLaunchCheckState extends ConsumerState<UpdateLaunchCheck> {
     try {
       final app = await _installedApp();
       if (!mounted || key != ref.read(settingsProvider).apiKey.trim()) return;
-      final info = await RelayService.checkForcedUpdate(
-        key,
-        abi: app?.androidAbi,
-        installedVersion: app?.versionName,
-      );
-      if (!mounted ||
-          key != ref.read(settingsProvider).apiKey.trim() ||
-          info == null ||
-          !info.hasUpdate)
-        return;
+      final info = await RelayService.checkForcedUpdate(key, abi: app?.androidAbi, installedVersion: app?.versionName);
+      if (!mounted || key != ref.read(settingsProvider).apiKey.trim() || info == null || !info.hasUpdate) return;
       if (!info.forceUpdate && !info.hasDownloadOption) return;
       _showing = true;
       await showRelayUpdateDialog(
         context,
         info,
-        checkAgain: () => RelayService.checkForcedUpdate(
-          key,
-          abi: app?.androidAbi,
-          installedVersion: app?.versionName,
-        ),
+        checkAgain: () => RelayService.checkForcedUpdate(key, abi: app?.androidAbi, installedVersion: app?.versionName),
       );
     } finally {
       _checking = false;

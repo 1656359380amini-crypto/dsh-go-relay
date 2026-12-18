@@ -9,7 +9,9 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../relay/relay_role_io.dart';
 import '../relay/relay_service.dart';
+import '../relay/relay_tavern_model.dart';
 import '../state/settings_state.dart';
 import '../usage/usage_stats.dart';
 import 'deferred_tavern.dart';
@@ -26,7 +28,8 @@ final tavernProvider = Provider<Tavern>((ref) {
     final support = await getApplicationSupportDirectory();
     return TavernEngine.open(
       support,
-      modelClient: TavernModelClient(
+      localRoleForChat: RelayRoleIo.tavernRoleContext,
+      modelClient: RelayTavernModelClient(
         onUsageSettled: (report, {required partial}) {
           if (!ref.mounted) return;
           final fields = report?.fields;
@@ -61,17 +64,7 @@ TavernModelConfig tavernModelConfig(
   TavernSettings settings, {
   required String Function() appKey,
   required TavernChannelKeys keys,
-}) => TavernModelConfig(
-  apiKey: () async {
-    final key = appKey().trim();
-    return key.isEmpty ? null : key;
-  },
-  baseUrl: kRelayApiBaseUrl,
-  model: kRelayDefaultModel,
-  deepseek: true,
-  thinking: false,
-  headers: const {},
-);
+}) => newRelayTavernConfig(appKey);
 
 /// The app's host for card scripts, one per tavern: what the engine delivers
 /// to a canvas page's script context goes to that page.
@@ -110,5 +103,5 @@ final tavernPersonaSelectionProvider = FutureProvider.family<PersonaSelection, S
 
 /// No reply can be asked for until a relay station key is in.
 final tavernNeedsKeyProvider = Provider<bool>(
-  (ref) => !ref.watch(settingsProvider.select((s) => s.hasApiKey)),
+  (ref) => !ref.watch(settingsProvider.select((s) => RelayService.isStationKey(s.apiKey))),
 );

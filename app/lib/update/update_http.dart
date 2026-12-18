@@ -15,12 +15,7 @@ abstract interface class UpdateHttp {
 }
 
 class UpdateHttpResponse {
-  UpdateHttpResponse({
-    required this.status,
-    required this.body,
-    this.headers = const {},
-    this.contentLength,
-  });
+  UpdateHttpResponse({required this.status, required this.body, this.headers = const {}, this.contentLength});
 
   final int status;
 
@@ -32,15 +27,11 @@ class UpdateHttpResponse {
   final Stream<List<int>> body;
 
   /// Reads the body as UTF-8, refusing more than [maxBytes].
-  Future<String> text({
-    int maxBytes = 2 * 1024 * 1024,
-    Duration timeout = const Duration(seconds: 20),
-  }) async {
+  Future<String> text({int maxBytes = 2 * 1024 * 1024, Duration timeout = const Duration(seconds: 20)}) async {
     final bytes = <int>[];
     await for (final chunk in body.timeout(timeout)) {
       bytes.addAll(chunk);
-      if (bytes.length > maxBytes)
-        throw const HttpException('response too large');
+      if (bytes.length > maxBytes) throw const HttpException('response too large');
     }
     return utf8.decode(bytes, allowMalformed: true);
   }
@@ -69,9 +60,7 @@ String updaterUserAgent({String? version, int? build, String? abi}) {
   final v = version?.trim() ?? '';
   if (!RegExp(r'^[0-9][0-9A-Za-z.-]{0,29}$').hasMatch(v)) return updaterAgent;
   final b = build != null && build > 0 ? '+$build' : '';
-  final a = abi != null && RegExp(r'^[a-z0-9_-]{1,16}$').hasMatch(abi)
-      ? ' ($abi)'
-      : '';
+  final a = abi != null && RegExp(r'^[a-z0-9_-]{1,16}$').hasMatch(abi) ? ' ($abi)' : '';
   return '$updaterAgent/$v$b$a';
 }
 
@@ -96,10 +85,7 @@ class IoUpdateHttp implements UpdateHttp {
       var redirects = 0;
       late HttpClientResponse response;
       while (true) {
-        if (requireHttps &&
-            (target.scheme != 'https' ||
-                target.host.isEmpty ||
-                target.authority.contains('@'))) {
+        if (requireHttps && (target.scheme != 'https' || target.host.isEmpty || target.authority.contains('@'))) {
           throw const HttpException('Secure update URL required');
         }
         final request = await client.getUrl(target).timeout(timeout);
@@ -109,36 +95,23 @@ class IoUpdateHttp implements UpdateHttp {
           timeout,
           onTimeout: () {
             request.abort();
-            throw TimeoutException(
-              'Update response headers timed out',
-              timeout,
-            );
+            throw TimeoutException('Update response headers timed out', timeout);
           },
         );
-        if (!requireHttps ||
-            !const {301, 302, 303, 307, 308}.contains(response.statusCode))
-          break;
+        if (!requireHttps || !const {301, 302, 303, 307, 308}.contains(response.statusCode)) break;
         final next = response.headers.value(HttpHeaders.locationHeader);
-        await response
-            .listen(null, onError: (Object _) {})
-            .cancel()
-            .timeout(timeout);
-        if (next == null || redirects++ >= 5)
-          throw const HttpException('Invalid update redirect');
+        await response.listen(null, onError: (Object _) {}).cancel().timeout(timeout);
+        if (next == null || redirects++ >= 5) throw const HttpException('Invalid update redirect');
         target = target.resolve(next);
       }
       final names = <String, String>{};
-      response.headers.forEach(
-        (name, values) => names[name.toLowerCase()] = values.join(', '),
-      );
+      response.headers.forEach((name, values) => names[name.toLowerCase()] = values.join(', '));
       // Stop reuse; the final response body still owns its active connection.
       client.close();
       return UpdateHttpResponse(
         status: response.statusCode,
         headers: names,
-        contentLength: response.contentLength >= 0
-            ? response.contentLength
-            : null,
+        contentLength: response.contentLength >= 0 ? response.contentLength : null,
         body: response,
       );
     } catch (_) {

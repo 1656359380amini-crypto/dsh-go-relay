@@ -15,12 +15,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'relay_service.dart';
 
 /// The reasoning levels offered for the relay model (pi-ai thinking ids).
-const Map<String, String?> kRelayModelEfforts = {
-  'off': null,
-  'low': 'low',
-  'high': 'high',
-  'max': 'max',
-};
+const Map<String, String?> kRelayModelEfforts = {'off': null, 'low': 'low', 'high': 'high', 'max': 'max'};
 
 const String kRelayModelEffort = 'high';
 
@@ -29,7 +24,10 @@ const String kRelayModelEffort = 'high';
 /// Idempotent: every call writes the same profile / key / default model.
 Future<void> ensureRelayEngine(DshClient client, String rawKey) async {
   final key = rawKey.trim();
-  if (key.isEmpty) return;
+  if (!RelayService.isStationKey(key)) {
+    await clearRelayEngine(client);
+    return;
+  }
   String modelId = kRelayDefaultModel;
   String modelName = 'DeepSeek-V4.1-Flash-1214';
   try {
