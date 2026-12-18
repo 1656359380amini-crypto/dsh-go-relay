@@ -51,23 +51,26 @@ Future<void> ensureRelayEngine(DshClient client, String rawKey) async {
   // DEEPSEEK_API_KEY the official adapter reads.
   await client.setProviderKey(key, ref: kRelayApiKeyRef);
 
-  await client.saveProvider(ProviderProfile(
-    route: kRelayRouteId,
-    displayName: '中转站',
-    api: 'openai-completions',
-    baseUrl: kRelayApiBaseUrl,
-    apiKeyEnv: kRelayApiKeyRef,
-    models: [
-      ProviderModelSpec(
-        id: modelId,
-        name: modelName,
-        contextWindow: 1048576,
-        maxTokens: 128000,
-        input: const ['text'],
-        extra: const {'reasoningEfforts': kRelayModelEfforts},
-      ),
-    ],
-  ));
+  await client.saveProvider(
+    ProviderProfile(
+      route: kRelayRouteId,
+      displayName: '中转站',
+      api: 'openai-completions',
+      baseUrl: kRelayApiBaseUrl,
+      apiKeyEnv: kRelayApiKeyRef,
+      headers: await RelayService.buildClientHeaders(),
+      models: [
+        ProviderModelSpec(
+          id: modelId,
+          name: modelName,
+          contextWindow: 1048576,
+          maxTokens: 128000,
+          input: const ['text'],
+          extra: const {'reasoningEfforts': kRelayModelEfforts},
+        ),
+      ],
+    ),
+  );
 
   // Pin the default model to the relay route.
   try {

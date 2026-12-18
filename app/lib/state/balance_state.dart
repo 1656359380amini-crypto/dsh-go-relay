@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -37,19 +38,29 @@ class DeepSeekBalance {
 /// Wallets of the signed-in DeepSeek account (null when signed out or not yet
 /// known). A separate seam so tests and engines without the account service can
 /// stub it out without standing up the account stack.
-final accountWalletBalanceProvider = Provider<AccountBalance?>((ref) => ref.watch(accountBalanceProvider).value);
+final accountWalletBalanceProvider = Provider<AccountBalance?>(
+  (ref) => ref.watch(accountBalanceProvider).value,
+);
 
 /// The signed-in account's wallets as one balance (CNY preferred): recharge is
 /// [DeepSeekBalance.toppedUp], bonus is [DeepSeekBalance.granted].
 DeepSeekBalance? balanceFromAccount(AccountBalance account) {
   final wallets = [...account.recharge, ...account.bonus];
   if (wallets.isEmpty) return null;
-  final currency = wallets.any((w) => w.currency == 'CNY') ? 'CNY' : wallets.first.currency;
-  double sum(List<AccountWallet> list) =>
-      list.where((w) => w.currency == currency).fold(0.0, (total, w) => total + (double.tryParse(w.balance) ?? 0));
+  final currency = wallets.any((w) => w.currency == 'CNY')
+      ? 'CNY'
+      : wallets.first.currency;
+  double sum(List<AccountWallet> list) => list
+      .where((w) => w.currency == currency)
+      .fold(0.0, (total, w) => total + (double.tryParse(w.balance) ?? 0));
   final recharge = sum(account.recharge);
   final bonus = sum(account.bonus);
-  return DeepSeekBalance(currency: currency, total: recharge + bonus, granted: bonus, toppedUp: recharge);
+  return DeepSeekBalance(
+    currency: currency,
+    total: recharge + bonus,
+    granted: bonus,
+    toppedUp: recharge,
+  );
 }
 
 /// Outcome of one balance request.
@@ -80,8 +91,12 @@ DeepSeekBalance? parseBalance(Object? json) {
   if (infos is! List || infos.isEmpty) return null;
   final entries = infos.whereType<Map>().toList();
   if (entries.isEmpty) return null;
-  final info = entries.firstWhere((e) => e['currency'] == 'CNY', orElse: () => entries.first);
-  double? amount(Object? v) => v is num ? v.toDouble() : (v is String ? double.tryParse(v) : null);
+  final info = entries.firstWhere(
+    (e) => e['currency'] == 'CNY',
+    orElse: () => entries.first,
+  );
+  double? amount(Object? v) =>
+      v is num ? v.toDouble() : (v is String ? double.tryParse(v) : null);
   final total = amount(info['total_balance']);
   if (total == null) return null;
   return DeepSeekBalance(
@@ -124,26 +139,31 @@ Future<BalanceResult> fetchDeepSeekBalance(String apiKey) async {
     final res = await http
         .get(Uri.parse('$kRelayApiBaseUrl/auth/me'), headers: headers)
         .timeout(const Duration(seconds: 12));
-    if (res.statusCode == 401 || res.statusCode == 403) return const BalanceInvalidKey();
+    if (res.statusCode == 401 || res.statusCode == 403)
+      return const BalanceInvalidKey();
     if (res.statusCode != 200) return const BalanceUnavailable();
     final body = jsonDecode(utf8.decode(res.bodyBytes));
     if (body is! Map || body['ok'] != true) return const BalanceInvalidKey();
     final usd = (body['balanceUsd'] as num?)?.toDouble() ?? 0;
     final used = (body['tokenUsedUsd'] as num?)?.toDouble() ?? 0;
     final quota = (body['tokenQuotaUsd'] as num?)?.toDouble();
-    return BalanceOk(DeepSeekBalance(
-      currency: 'USD',
-      total: usd,
-      toppedUp: usd,
-      available: usd > 0 && (quota == null || used < quota),
-    ));
+    return BalanceOk(
+      DeepSeekBalance(
+        currency: 'USD',
+        total: usd,
+        toppedUp: usd,
+        available: usd > 0 && (quota == null || used < quota),
+      ),
+    );
   } catch (_) {
     return const BalanceUnavailable();
   }
 }
 
 /// Swappable for tests.
-final balanceFetcherProvider = Provider<BalanceFetcher>((ref) => fetchDeepSeekBalance);
+final balanceFetcherProvider = Provider<BalanceFetcher>(
+  (ref) => fetchDeepSeekBalance,
+);
 
 enum BalanceStatus {
   /// No API key saved in the app.
@@ -250,7 +270,12 @@ class BalanceController extends Notifier<BalanceState> {
       final account = ref.watch(accountWalletBalanceProvider);
       final fromAccount = account == null ? null : balanceFromAccount(account);
       if (fromAccount != null) {
-        return BalanceState(status: BalanceStatus.ok, balance: fromAccount, checkedAt: now(), threshold: threshold);
+        return BalanceState(
+          status: BalanceStatus.ok,
+          balance: fromAccount,
+          checkedAt: now(),
+          threshold: threshold,
+        );
       }
       return BalanceState(status: BalanceStatus.noKey, threshold: threshold);
     }
@@ -277,7 +302,8 @@ class BalanceController extends Notifier<BalanceState> {
     final key = _key;
     if (key.isEmpty) {
       final last = _lastAttempt;
-      if (ref.read(accountProvider).signedIn && (last == null || now().difference(last) >= minInterval)) {
+      if (ref.read(accountProvider).signedIn &&
+          (last == null || now().difference(last) >= minInterval)) {
         _lastAttempt = now();
         ref.invalidate(accountBalanceProvider);
       }
@@ -309,12 +335,38 @@ class BalanceController extends Notifier<BalanceState> {
             checkedAt: now(),
             loading: false,
           ),
-          BalanceUnavailable() => state.copyWith(status: BalanceStatus.unavailable, loading: false),
+          BalanceUnavailable() => state.copyWith(
+            status: BalanceStatus.unavailable,
+            loading: false,
+          ),
         };
       } finally {
         if (generation == _generation) _inflight = null;
       }
     }();
+  }
+
+  /// A server-verified account refresh after returning from payment is newer
+  /// than a balance request that was already in flight.
+  void acceptRelayAccount(String key, RelayAccountInfo account) {
+    if (!ref.mounted || key != _key) return;
+    _generation++;
+    _inflight = null;
+    _lastAttempt = now();
+    final quota = account.tokenQuotaUsd;
+    state = state.copyWith(
+      status: BalanceStatus.ok,
+      balance: DeepSeekBalance(
+        currency: 'USD',
+        total: account.balanceUsd,
+        toppedUp: account.balanceUsd,
+        available:
+            account.balanceUsd > 0 &&
+            (quota == null || account.tokenUsedUsd < quota),
+      ),
+      checkedAt: _lastAttempt,
+      loading: false,
+    );
   }
 
   Future<void> setThreshold(double value) async {
@@ -332,4 +384,6 @@ class BalanceController extends Notifier<BalanceState> {
   void dismissBanner() => state = state.copyWith(dismissed: true);
 }
 
-final balanceProvider = NotifierProvider<BalanceController, BalanceState>(BalanceController.new);
+final balanceProvider = NotifierProvider<BalanceController, BalanceState>(
+  BalanceController.new,
+);

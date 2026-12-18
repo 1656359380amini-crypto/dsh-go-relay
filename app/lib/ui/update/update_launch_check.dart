@@ -24,6 +24,7 @@ class _UpdateLaunchCheckState extends ConsumerState<UpdateLaunchCheck> {
   Timer? _timer;
   AppLifecycleListener? _lifecycle;
   bool _showing = false;
+  bool _checking = false;
 
   @override
   void initState() {
@@ -39,24 +40,45 @@ class _UpdateLaunchCheckState extends ConsumerState<UpdateLaunchCheck> {
     super.dispose();
   }
 
-  Future<String?> _abi() async {
+  Future<InstalledApp?> _installedApp() async {
     try {
-      return (await const ChannelUpdateInstaller().installedApp()).androidAbi;
+      return await const ChannelUpdateInstaller().installedApp();
     } catch (_) {
       return null;
     }
   }
 
   Future<void> _check() async {
-    if (!mounted || _showing) return;
+    if (!mounted || _showing || _checking) return;
     final key = ref.read(settingsProvider).apiKey.trim();
     if (key.isEmpty) return;
-    final info = await RelayService.checkForcedUpdate(key, abi: await _abi());
-    if (!mounted || _showing || info == null || !info.hasUpdate || info.downloadUrl.isEmpty) return;
-    _showing = true;
+    _checking = true;
     try {
-      await showRelayUpdateDialog(context, info);
+      final app = await _installedApp();
+      if (!mounted || key != ref.read(settingsProvider).apiKey.trim()) return;
+      final info = await RelayService.checkForcedUpdate(
+        key,
+        abi: app?.androidAbi,
+        installedVersion: app?.versionName,
+      );
+      if (!mounted ||
+          key != ref.read(settingsProvider).apiKey.trim() ||
+          info == null ||
+          !info.hasUpdate)
+        return;
+      if (!info.forceUpdate && !info.hasDownloadOption) return;
+      _showing = true;
+      await showRelayUpdateDialog(
+        context,
+        info,
+        checkAgain: () => RelayService.checkForcedUpdate(
+          key,
+          abi: app?.androidAbi,
+          installedVersion: app?.versionName,
+        ),
+      );
     } finally {
+      _checking = false;
       _showing = false;
     }
   }

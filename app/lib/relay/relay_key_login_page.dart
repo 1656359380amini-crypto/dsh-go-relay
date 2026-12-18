@@ -38,6 +38,7 @@ class _RelayKeyLoginPageState extends ConsumerState<RelayKeyLoginPage> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     final key = _controller.text.trim();
     if (key.isEmpty) {
       setState(() => _error = '请输入专属访问密钥 (sk-relay-...)');
@@ -49,9 +50,10 @@ class _RelayKeyLoginPageState extends ConsumerState<RelayKeyLoginPage> {
     });
     try {
       final info = await RelayService.verifyKey(key);
-      await ref.read(settingsProvider.notifier).setApiKey(key);
-      ref.read(relayStationAccountProvider.notifier).setAccount(info);
       if (!mounted) return;
+      await ref.read(settingsProvider.notifier).setApiKey(key);
+      if (!mounted) return;
+      ref.read(relayStationAccountProvider.notifier).setAccount(info);
       if (widget.onVerified != null) {
         widget.onVerified!();
       } else if (Navigator.of(context).canPop()) {
@@ -78,32 +80,49 @@ class _RelayKeyLoginPageState extends ConsumerState<RelayKeyLoginPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.key_rounded, size: 52, color: theme.colorScheme.primary),
+                  Icon(
+                    Icons.key_rounded,
+                    size: 52,
+                    color: theme.colorScheme.primary,
+                  ),
                   const SizedBox(height: 16),
                   Text(
                     '专属云端密钥登录',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     '仅支持本平台签发的专属 Key (sk-relay-...)。\n切换 Key 登录时，您本地的全部对话记录与角色卡将完整保留。',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.5),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      height: 1.5,
+                    ),
                   ),
                   const SizedBox(height: 28),
                   TextField(
                     controller: _controller,
+                    enabled: !_submitting,
                     obscureText: _obscure,
                     autocorrect: false,
                     enableSuggestions: false,
+                    enableIMEPersonalizedLearning: false,
                     decoration: InputDecoration(
                       labelText: '专属访问 Key',
                       hintText: 'sk-relay-...',
-                      border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
+                      border: const OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(14)),
+                      ),
                       suffixIcon: IconButton(
                         onPressed: () => setState(() => _obscure = !_obscure),
-                        icon: Icon(_obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                        icon: Icon(
+                          _obscure
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                        ),
                       ),
                     ),
                     onSubmitted: (_) => _submit(),
@@ -118,7 +137,10 @@ class _RelayKeyLoginPageState extends ConsumerState<RelayKeyLoginPage> {
                       ),
                       child: Text(
                         _error!,
-                        style: TextStyle(color: theme.colorScheme.onErrorContainer, fontSize: 13),
+                        style: TextStyle(
+                          color: theme.colorScheme.onErrorContainer,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                   ],
@@ -127,7 +149,9 @@ class _RelayKeyLoginPageState extends ConsumerState<RelayKeyLoginPage> {
                     onPressed: _submitting ? null : _submit,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                     child: _submitting
                         ? const SizedBox(
@@ -135,13 +159,21 @@ class _RelayKeyLoginPageState extends ConsumerState<RelayKeyLoginPage> {
                             width: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('验证并进入', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                        : const Text(
+                            '验证并进入',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                   ),
                   const SizedBox(height: 16),
                   Text(
                     '已锁定云端专属高性能模型通道 · 实时余额监测 · 防丢记录保护',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.outline),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
                   ),
                 ],
               ),
