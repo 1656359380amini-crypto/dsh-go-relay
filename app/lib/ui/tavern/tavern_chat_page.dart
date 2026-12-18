@@ -15,6 +15,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../feel/feel.dart';
+import '../../relay/relay_role_io.dart';
+import '../../relay/relay_role_io_sheet.dart';
+import '../../relay/relay_role_management.dart';
 import '../../l10n/l10n.dart';
 import '../../speech/read_aloud.dart';
 import '../../speech/voice_cloud.dart';
@@ -945,10 +948,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                 _finish(
                   error: l10n.tavernFiltered,
                   calm: true,
-                  action: (
-                    label: l10n.tavernRegenerate,
-                    onPressed: () => _runReply(message.nodeId),
-                  ),
+                  action: (label: l10n.tavernRegenerate, onPressed: () => _runReply(message.nodeId)),
                 );
               default:
                 if (_overCost(message) case final over?) {
@@ -1571,9 +1571,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   }
 
   void _runReply(String nodeId, {bool continuing = false}) {
-    Stream<TavernEvent> start() => continuing
-        ? _tavern.continueReply(widget.chatId, nodeId)
-        : _tavern.regenerate(widget.chatId, nodeId);
+    Stream<TavernEvent> start() =>
+        continuing ? _tavern.continueReply(widget.chatId, nodeId) : _tavern.regenerate(widget.chatId, nodeId);
     _run(() {
       if (_groupChat || _mvuOn == null || _mvuSettled) return start();
       _waitingMvuReply = true;
@@ -2172,6 +2171,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
       onSuggest: _suggest,
       onStateChanged: () => unawaited(_readPinned()),
     );
+    final presentation = ref.watch(presentedRelayRoleProvider(widget.chatId)).asData?.value;
+    final origin = switch (presentation?.source) {
+      RelayRoleSource.session => '当前会话',
+      RelayRoleSource.global => '整体',
+      _ => '',
+    };
+    final displayName = presentation?.display ?? '';
+    final roleSubtitle = origin.isEmpty ? '人设：未设置' : '人设：$displayName · $origin';
     return _IslandsScope(
       islands: islands,
       child: BotChatFrame(
@@ -2197,6 +2204,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
             title: name,
             status: status,
             tone: tone,
+            subtitleAction: (roleSubtitle, () => unawaited(showRelayRoleIoSheet(context, tavernChatId: widget.chatId))),
             scrolledUnder: canvas ? _shaded : _scrolled,
             // The title is the character's: its page; a group's, its settings.
             // The chat's own things are in 舞台 › 本局.
@@ -2295,7 +2303,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                       if (metrics != null && metrics.axis == Axis.vertical) {
                         // A layout correction can start a ballistic scroll synchronously.
                         // Let the ensuing metrics notification update the chrome after layout.
-                        if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) return false;
+                        if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+                          return false;
+                        }
                         // Shaded whenever the story is longer than the screen, at either
                         // end too: the oldest message sits close under the header and an
                         // overscroll pulls the text under it.
@@ -3579,12 +3589,7 @@ class _StreamingReplyState extends State<_StreamingReply> {
           builder: (context) {
             final (:reasoning, :active) = _reasoning.value;
             if (reasoning.isEmpty) return const SizedBox.shrink();
-            return ThinkingPill(
-              reasoning: reasoning,
-              active: active,
-              streaming: true,
-              meta: _clock,
-            );
+            return ThinkingPill(reasoning: reasoning, active: active, streaming: true, meta: _clock);
           },
         ),
         ValueListenableBuilder<bool>(

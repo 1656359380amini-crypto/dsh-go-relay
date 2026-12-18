@@ -1017,6 +1017,19 @@ class ChatStore {
     );
   }
 
+  /// Restores original timestamps after a portable text-history import.
+  void restoreImportedChatTimes(String id, {required DateTime createdAt, required DateTime updatedAt}) {
+    transaction(() {
+      _chatRow(id);
+      _db.execute('UPDATE chats SET created_at = ?, updated_at = ? WHERE id = ?', [
+        createdAt.millisecondsSinceEpoch,
+        updatedAt.millisecondsSinceEpoch,
+        id,
+      ]);
+      _changedChats.add(id);
+    });
+  }
+
   /// Revision of the committed tree/content/state view. Bridge tokens add an
   /// engine epoch; this integer is never exposed to JavaScript as a Number.
   int treeRevision(String chatId) => _chatRow(chatId, columns: 'c.tree_revision')['tree_revision'] as int;

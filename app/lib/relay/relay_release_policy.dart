@@ -57,6 +57,10 @@ Uri? relayAlipayUri(String raw) {
   return uri;
 }
 
+/// An in-place update must be strictly newer than the running build.
+bool isRelayUpgradeBuild({required int? installedCode, required int? archiveCode}) =>
+    installedCode != null && archiveCode != null && archiveCode > installedCode;
+
 enum RelayPaymentState {
   pending,
   paid,

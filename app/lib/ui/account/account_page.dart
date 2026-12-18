@@ -5,7 +5,7 @@ import '../../l10n/l10n.dart';
 import '../../relay/relay_billing_sheet.dart' show showRelayBillingSheet;
 import '../../relay/relay_key_login_page.dart';
 import '../../relay/relay_memory_sheet.dart' show showRelayMemoryAndCardSheet;
-import '../../relay/relay_service.dart' show relayStationAccountProvider;
+import '../../relay/relay_session.dart';
 import '../../state/settings_state.dart';
 import '../chat/balance_widgets.dart' show BalanceSettingsLine;
 import '../common/app_dialog.dart';
@@ -69,7 +69,10 @@ class AccountPage extends ConsumerWidget {
               icon: AppIcons.apiKey,
               title: '专属访问 Key',
               value: settings.hasApiKey
-                  ? Text(maskApiKey(settings.apiKey), style: AppType.monoLabel(color: Theme.of(context).colorScheme.onSurfaceVariant))
+                  ? Text(
+                      maskApiKey(settings.apiKey),
+                      style: AppType.monoLabel(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    )
                   : Text(context.l10n.commonNotSet, style: TextStyle(color: DshColors.of(context).textTertiary)),
               onTap: () => manageApiKey(context, ref),
             ),
@@ -79,18 +82,12 @@ class AccountPage extends ConsumerWidget {
         if (!settings.hasApiKey) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: FilledButton(
-              onPressed: () => openRelayKeyLogin(context),
-              child: const Text('用 API Key 登录'),
-            ),
+            child: FilledButton(onPressed: () => openRelayKeyLogin(context), child: const Text('用 API Key 登录')),
           ),
         ] else ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: OutlinedButton(
-              onPressed: () => openRelayKeyLogin(context),
-              child: const Text('换一个 API Key 登录'),
-            ),
+            child: OutlinedButton(onPressed: () => openRelayKeyLogin(context), child: const Text('换一个 API Key 登录')),
           ),
           Center(
             child: TextButton.icon(
@@ -131,8 +128,7 @@ Future<void> _confirmKeySignOut(BuildContext context, WidgetRef ref) async {
     ),
   );
   if (ok != true || !context.mounted) return;
-  ref.read(relayStationAccountProvider.notifier).setAccount(null);
-  await ref.read(settingsProvider.notifier).setApiKey('');
+  await ref.read(relaySessionProvider.notifier).logout();
 }
 
 /// No key: the key page. A key: a sheet to replace or clear it.
@@ -200,8 +196,7 @@ Future<void> manageApiKey(BuildContext context, WidgetRef ref) async {
       );
       if (ok != true) return;
       try {
-        ref.read(relayStationAccountProvider.notifier).setAccount(null);
-        await ref.read(settingsProvider.notifier).setApiKey('');
+        await ref.read(relaySessionProvider.notifier).logout();
       } catch (e) {
         if (!context.mounted || !await offerCredentialRecovery(context, ref, e)) rethrow;
       }

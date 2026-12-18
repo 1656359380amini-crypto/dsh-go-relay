@@ -1,3 +1,5 @@
+import 'package:dsh_app/relay/relay_service.dart';
+import 'package:dsh_app/relay/relay_session.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
@@ -48,8 +50,13 @@ void main() {
         overrides: [
           localRuntimeProvider.overrideWith(() => runtime),
           localRuntimeLogsProvider.overrideWith(() => logs),
+          relaySessionProbeProvider.overrideWithValue(
+            (_) async => RelayAccountInfo.fromJson({'userId': 10, 'tokenId': 20}),
+          ),
           settingsProvider.overrideWith(
-            () => FakeSettings(AppSettings(loaded: true, apiKey: 'key', autoStartLocal: autoStart)),
+            () => FakeSettings(
+              AppSettings(loaded: true, apiKey: 'sk-relay-${List.filled(48, 'a').join()}', autoStartLocal: autoStart),
+            ),
           ),
         ],
       ),

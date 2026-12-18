@@ -27,7 +27,7 @@ import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
-import 'tavern_backup.dart';
+import '../../relay/relay_history_page.dart';
 import 'tavern_channels_page.dart' show TavernAuxiliaryTile;
 import 'tavern_import_files.dart';
 import 'tavern_model_rows.dart';
@@ -398,24 +398,17 @@ List<Widget> tavernSettingsGroups(BuildContext context, WidgetRef ref) {
       ),
     ],
   );
-  // Full tavern ZIP backup/restore and storage usage.
+  // Local text history and storage usage; never auto-restore a full ZIP.
   final data = SettingsSection(
     key: const ValueKey('tavern-data'),
     title: l10n.tavernData,
     children: [
       SettingsTile(
-        key: const ValueKey('tavern-backup'),
+        key: const ValueKey('tavern-local-history'),
         icon: AppIcons.archive,
-        title: l10n.tavernBackup,
-        subtitle: l10n.tavernBackupSubtitle,
-        onTap: () => unawaited(backupTavern(context, ref)),
-      ),
-      SettingsTile(
-        key: const ValueKey('tavern-restore'),
-        icon: AppIcons.history,
-        title: l10n.tavernRestore,
-        subtitle: l10n.tavernRestoreSubtitle,
-        onTap: () => unawaited(restoreTavern(context, ref)),
+        title: '酒馆会话备份',
+        subtitle: '选择手机文件夹、导出或恢复历史',
+        onTap: () => unawaited(Navigator.of(context).push(RelayHistoryPage.route())),
       ),
       SettingsTile(
         key: const ValueKey('tavern-usage-stats'),

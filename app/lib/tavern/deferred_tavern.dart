@@ -18,6 +18,13 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
     });
   }
 
+  /// Local history is supported only by the on-device Tavern engine.
+  Future<TavernEngine> localHistoryEngine() async {
+    final tavern = await _ready;
+    if (tavern is TavernEngine) return tavern;
+    throw UnsupportedError('Local Tavern history unavailable.');
+  }
+
   late final Future<Tavern> _ready;
   Tavern? _open;
   TavernModelConfig? _config;

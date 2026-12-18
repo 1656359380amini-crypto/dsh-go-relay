@@ -6,9 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../state/balance_state.dart';
-import '../state/settings_state.dart';
 import 'relay_release_policy.dart';
 import 'relay_service.dart';
+import 'relay_session.dart';
 
 Future<void> showRelayBillingSheet(BuildContext context) => showModalBottomSheet<void>(
   context: context,
@@ -39,7 +39,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
   int _remainingPolls = 0;
   bool _foreground = true;
 
-  String get _key => ref.read(settingsProvider).apiKey.trim();
+  String get _key => ref.read(activeRelayKeyProvider);
   RelayAccountInfo? get _account => ref.read(relayStationAccountProvider);
 
   @override
@@ -229,8 +229,7 @@ class _RelayBillingSheetState extends ConsumerState<_RelayBillingSheet> {
   }
 
   Future<void> _switchKey() async {
-    ref.read(relayStationAccountProvider.notifier).setAccount(null);
-    await ref.read(settingsProvider.notifier).setApiKey('');
+    await ref.read(relaySessionProvider.notifier).logout();
   }
 
   String _cny(double v) => v == v.truncateToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);

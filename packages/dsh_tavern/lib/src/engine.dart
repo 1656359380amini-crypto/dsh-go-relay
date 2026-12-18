@@ -23,6 +23,7 @@ import 'authoring_script_preview.dart';
 import 'authoring_seed.dart';
 import 'authoring_simulation.dart';
 import 'backup.dart';
+import 'conversation_history.dart';
 import 'director.dart';
 import 'director/direct_tool.dart' as director_core;
 import 'dshgo_inspection.dart';
@@ -81,6 +82,7 @@ import 'tools.dart';
 import 'worldinfo/world_info.dart';
 
 part 'engine_state.dart';
+part 'engine_conversation_history.dart';
 part 'engine_spreset.dart';
 part 'engine_spreset_response_metadata.dart';
 part 'engine_profile.dart';

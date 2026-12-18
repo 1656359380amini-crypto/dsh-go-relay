@@ -466,6 +466,8 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Identify the local Android Documents provider without broad package visibility. -->
+        <provider android:authorities="com.android.externalstorage.documents" />
         <!-- Only map handlers for this explicit geo handoff; never the full app list. -->
         <intent>
             <action android:name="android.intent.action.VIEW"/>

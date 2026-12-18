@@ -11,8 +11,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../relay/relay_role_io.dart';
 import '../relay/relay_service.dart';
+import '../relay/relay_session.dart';
 import '../relay/relay_tavern_model.dart';
-import '../state/settings_state.dart';
 import '../usage/usage_stats.dart';
 import 'deferred_tavern.dart';
 import 'tavern_channels.dart';
@@ -30,6 +30,9 @@ final tavernProvider = Provider<Tavern>((ref) {
       support,
       localRoleForChat: RelayRoleIo.tavernRoleContext,
       modelClient: RelayTavernModelClient(
+        onKeyRejected: (key) {
+          if (ref.mounted) ref.read(relaySessionProvider.notifier).reject(key);
+        },
         onUsageSettled: (report, {required partial}) {
           if (!ref.mounted) return;
           final fields = report?.fields;
@@ -50,7 +53,7 @@ final tavernProvider = Provider<Tavern>((ref) {
   ref.onDispose(tavern.close);
   final keys = ref.read(tavernChannelKeysProvider);
   void configure(TavernSettings settings) =>
-      tavern.configure(tavernModelConfig(settings, appKey: () => ref.read(settingsProvider).apiKey, keys: keys));
+      tavern.configure(tavernModelConfig(settings, appKey: () => ref.read(activeRelayKeyProvider), keys: keys));
   configure(ref.read(tavernSettingsProvider));
   ref.listen(tavernSettingsProvider, (_, next) => configure(next));
   return tavern;
@@ -102,6 +105,4 @@ final tavernPersonaSelectionProvider = FutureProvider.family<PersonaSelection, S
 });
 
 /// No reply can be asked for until a relay station key is in.
-final tavernNeedsKeyProvider = Provider<bool>(
-  (ref) => !ref.watch(settingsProvider.select((s) => RelayService.isStationKey(s.apiKey))),
-);
+final tavernNeedsKeyProvider = Provider<bool>((ref) => ref.watch(activeRelayKeyProvider).isEmpty);

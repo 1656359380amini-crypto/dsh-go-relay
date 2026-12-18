@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../state/settings_state.dart';
 import 'relay_release_policy.dart';
 
 /// Locked 24/7 Cloudflare Workers relay station base URL (CN direct custom domain).
@@ -15,12 +14,19 @@ const String kRelayDefaultModel = 'deepseek-v4.1-flash-1214';
 const String kRelayProviderId = 'relay_station_locked';
 const String kRelayRouteId = 'relay-station';
 const String kRelayApiKeyRef = 'RELAY_STATION_API_KEY';
-const String kRelayAppVersion = String.fromEnvironment('DSH_APP_VERSION', defaultValue: '2.0.1');
+const String kRelayAppVersion = String.fromEnvironment('DSH_APP_VERSION', defaultValue: '2.0.2');
 
 const String _kDeviceIdPref = 'relay_client_device_id';
 const String _kForcedModelPref = 'relay_forced_model';
 const String _kPinnedMemoriesPref = 'relay_pinned_memories_v1';
 const String _kCompressedSummaryPref = 'relay_compressed_summary_v1';
+
+class RelayKeyDenied implements Exception {
+  const RelayKeyDenied();
+
+  @override
+  String toString() => '此密钥不是有效的中转站客户端 Key，可能已到期或停用。';
+}
 
 class RelayAccountInfo {
   const RelayAccountInfo({
@@ -151,11 +157,12 @@ class RelayForcedUpdateInfo {
       (downloadUri != null && RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256.trim())) || backupUri != null;
 
   /// Parses the `/v1/app/update-check` body; null when there is nothing to offer.
-  static RelayForcedUpdateInfo? tryParse(Map<String, dynamic> body) {
-    if (body['ok'] != true || body['hasUpdate'] != true) return null;
+  static RelayForcedUpdateInfo? tryParse(Map<String, dynamic> body, {bool includeNoUpdate = false}) {
+    final available = body['hasUpdate'];
+    if (body['ok'] != true || available is! bool || (!available && !includeNoUpdate)) return null;
     return RelayForcedUpdateInfo(
-      hasUpdate: true,
-      forceUpdate: (body['forceUpdate'] as bool?) ?? true,
+      hasUpdate: available,
+      forceUpdate: available && ((body['forceUpdate'] as bool?) ?? true),
       latestVersion: (body['latestVersion'] as String?) ?? '',
       changelog: (body['changelog'] as String?) ?? '',
       downloadUrl: (body['downloadUrl'] as String?) ?? '',
@@ -250,7 +257,9 @@ class RelayService {
       throw Exception('请输入中转站签发的客户端 Key (sk-relay-...)');
     }
     final res = await _request('GET', '/auth/me', key: clean, transport: transport);
+    if (res.statusCode == 401 || res.statusCode == 403) throw const RelayKeyDenied();
     final info = RelayAccountInfo.fromJson(_body(res, 'Key 校验失败'));
+    if (info.userId <= 0 || info.tokenId <= 0) throw const RelayKeyDenied();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kForcedModelPref, info.forcedModel);
     return info;
@@ -315,7 +324,7 @@ class RelayService {
         timeout: const Duration(seconds: 12),
       );
       if (res.statusCode != 200) return null;
-      return RelayForcedUpdateInfo.tryParse(_body(res, '版本检查失败'));
+      return RelayForcedUpdateInfo.tryParse(_body(res, '版本检查失败'), includeNoUpdate: true);
     } catch (_) {
       return null;
     }
@@ -404,29 +413,10 @@ class RelayService {
 }
 
 class RelayAccountNotifier extends Notifier<RelayAccountInfo?> {
-  int _refreshEpoch = 0;
   @override
-  RelayAccountInfo? build() {
-    final key = ref.watch(settingsProvider.select((s) => s.apiKey.trim()));
-    final epoch = ++_refreshEpoch;
-    if (key.isNotEmpty) {
-      Future.microtask(() async {
-        if (!ref.mounted) return;
-        try {
-          final info = await RelayService.verifyKey(key);
-          if (ref.mounted && epoch == _refreshEpoch && ref.read(settingsProvider).apiKey.trim() == key) {
-            state = info;
-          }
-        } catch (_) {}
-      });
-    }
-    return null;
-  }
+  RelayAccountInfo? build() => null;
 
-  void setAccount(RelayAccountInfo? value) {
-    _refreshEpoch++;
-    state = value;
-  }
+  void setAccount(RelayAccountInfo? value) => state = value;
 }
 
 final relayStationAccountProvider = NotifierProvider<RelayAccountNotifier, RelayAccountInfo?>(RelayAccountNotifier.new);

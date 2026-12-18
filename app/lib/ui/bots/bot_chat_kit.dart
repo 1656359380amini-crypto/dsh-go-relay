@@ -50,6 +50,7 @@ class BotChatHeader extends StatelessWidget {
     required this.onDetails,
     this.scrolledUnder,
     this.action,
+    this.subtitleAction,
   });
 
   final Widget face;
@@ -57,6 +58,7 @@ class BotChatHeader extends StatelessWidget {
   final String status;
   final StatusTone tone;
   final VoidCallback onDetails;
+  final (String, VoidCallback)? subtitleAction;
   final ValueNotifier<double>? scrolledUnder;
 
   /// The round key on the right, in place of ⓘ (which repeats the title's
@@ -155,17 +157,38 @@ class BotChatHeader extends StatelessWidget {
                                             children: [
                                               StatusDot(tone: tone, size: 6),
                                               const SizedBox(width: 5),
-                                              Flexible(
-                                                child: Text(
-                                                  status,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: theme.textTheme.labelSmall?.copyWith(
-                                                    color: tone == StatusTone.warn ? dsh.warning : dsh.textTertiary,
-                                                    height: 1.25,
+                                              if (subtitleAction case (final subtitle, final open))
+                                                Flexible(
+                                                  child: Tooltip(
+                                                    message: subtitle,
+                                                    child: Semantics(
+                                                      button: true,
+                                                      label: subtitle,
+                                                      child: GestureDetector(
+                                                        behavior: HitTestBehavior.opaque,
+                                                        onTap: open,
+                                                        child: Text(
+                                                          subtitle,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: theme.textTheme.labelSmall,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                )
+                                              else
+                                                Flexible(
+                                                  child: Text(
+                                                    status,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: theme.textTheme.labelSmall?.copyWith(
+                                                      color: tone == StatusTone.warn ? dsh.warning : dsh.textTertiary,
+                                                      height: 1.25,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
                                             ],
                                           ),
                                         ],

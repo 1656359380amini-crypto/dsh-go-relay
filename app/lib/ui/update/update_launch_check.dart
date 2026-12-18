@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../relay/relay_force_update.dart';
 import '../../relay/relay_service.dart';
-import '../../state/settings_state.dart';
+import '../../relay/relay_session.dart';
 import '../../update/installer.dart';
 
 /// Mounted once in the home shell; replaces upstream GitHub update check with
@@ -48,22 +48,29 @@ class _UpdateLaunchCheckState extends ConsumerState<UpdateLaunchCheck> {
     }
   }
 
+  bool get _foreground => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
   Future<void> _check() async {
     if (!mounted || _showing || _checking) return;
-    final key = ref.read(settingsProvider).apiKey.trim();
+    final key = ref.read(activeRelayKeyProvider);
     if (key.isEmpty) return;
     _checking = true;
     try {
       final app = await _installedApp();
-      if (!mounted || key != ref.read(settingsProvider).apiKey.trim()) return;
+      if (!mounted || !_foreground || key != ref.read(activeRelayKeyProvider)) return;
       final info = await RelayService.checkForcedUpdate(key, abi: app?.androidAbi, installedVersion: app?.versionName);
-      if (!mounted || key != ref.read(settingsProvider).apiKey.trim() || info == null || !info.hasUpdate) return;
+      if (!mounted || !_foreground || key != ref.read(activeRelayKeyProvider) || info == null || !info.hasUpdate) {
+        return;
+      }
       if (!info.forceUpdate && !info.hasDownloadOption) return;
       _showing = true;
       await showRelayUpdateDialog(
         context,
         info,
-        checkAgain: () => RelayService.checkForcedUpdate(key, abi: app?.androidAbi, installedVersion: app?.versionName),
+        checkAgain: () async {
+          if (!mounted || key != ref.read(activeRelayKeyProvider)) return null;
+          return RelayService.checkForcedUpdate(key, abi: app?.androidAbi, installedVersion: app?.versionName);
+        },
       );
     } finally {
       _checking = false;

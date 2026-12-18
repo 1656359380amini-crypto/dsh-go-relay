@@ -34,6 +34,7 @@ import 'ui/common/side_insets.dart';
 import 'ui/fx/bot_avatar/bot_avatar.dart' show BotAvatar;
 import 'ui/launch/launch_overlay.dart';
 import 'ui/shell/root_gate.dart';
+import 'relay/relay_session.dart';
 import 'ui/theme/theme.dart';
 import 'ui_config/ui_config_state.dart';
 import 'usage/usage_stats.dart';
@@ -79,6 +80,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   /// the theme reveal start again from nothing, and a launch screen waiting for its motion to end
   /// never leaves.
   final _layers = GlobalKey(debugLabel: 'app layers');
+  var _sessionNavigator = GlobalKey<NavigatorState>();
+  String _navigationSession = '';
 
   @override
   void initState() {
@@ -289,7 +292,13 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     }
     final reducedChanged = _reducedBefore != null && _reducedBefore != reduced;
     _reducedBefore = reduced;
+    final authorized = widget.home == null ? ref.watch(activeRelayKeyProvider) : '';
+    if (_navigationSession != authorized) {
+      _navigationSession = authorized;
+      _sessionNavigator = GlobalKey<NavigatorState>();
+    }
     return MaterialApp(
+      navigatorKey: _sessionNavigator,
       title: AppInfo.name,
       debugShowCheckedModeBanner: false,
       theme: _light,

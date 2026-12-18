@@ -22,32 +22,23 @@ const String kRelayModelEffort = 'high';
 /// Makes the relay route and its key the engine's only working model path.
 ///
 /// Idempotent: every call writes the same profile / key / default model.
-Future<void> ensureRelayEngine(DshClient client, String rawKey) async {
+Future<bool> ensureRelayEngine(
+  DshClient client,
+  String rawKey, {
+  required RelayAccountInfo account,
+  required bool Function() current,
+}) async {
   final key = rawKey.trim();
-  if (!RelayService.isStationKey(key)) {
-    await clearRelayEngine(client);
-    return;
-  }
-  String modelId = kRelayDefaultModel;
-  String modelName = 'DeepSeek-V4.1-Flash-1214';
-  try {
-    final info = await RelayService.verifyKey(key);
-    if (info.forcedModel.trim().isNotEmpty) modelId = info.forcedModel.trim();
-    if (info.forcedModelDisplayName.trim().isNotEmpty) {
-      modelName = info.forcedModelDisplayName.trim();
-    }
-  } catch (_) {
-    // Offline or transient network failure during engine boot: fall back to
-    // the cached forced model so the relay route and key still get registered.
-    try {
-      final cached = (await RelayService.getForcedModel()).trim();
-      if (cached.isNotEmpty) modelId = cached;
-    } catch (_) {}
-  }
+  if (!RelayService.isStationKey(key) || !current()) return false;
+  final modelId = account.forcedModel.trim().isEmpty ? kRelayDefaultModel : account.forcedModel.trim();
+  final modelName = account.forcedModelDisplayName.trim().isEmpty ? modelId : account.forcedModelDisplayName.trim();
+  final headers = await RelayService.buildClientHeaders();
+  if (!current()) return false;
 
   // The station key gets its own credential reference; never the
   // DEEPSEEK_API_KEY the official adapter reads.
   await client.setProviderKey(key, ref: kRelayApiKeyRef);
+  if (!current()) return false;
 
   await client.saveProvider(
     ProviderProfile(
@@ -56,7 +47,7 @@ Future<void> ensureRelayEngine(DshClient client, String rawKey) async {
       api: 'openai-completions',
       baseUrl: kRelayApiBaseUrl,
       apiKeyEnv: kRelayApiKeyRef,
-      headers: await RelayService.buildClientHeaders(),
+      headers: headers,
       models: [
         ProviderModelSpec(
           id: modelId,
@@ -70,9 +61,11 @@ Future<void> ensureRelayEngine(DshClient client, String rawKey) async {
     ),
   );
 
-  // Pin the default model to the relay route.
+  // Refuse to expose an engine whose default route was not installed.
+  if (!current()) return false;
   try {
     final described = await client.describeSettings();
+    if (!current()) return false;
     final view = described.namespaces['agent-default-model'];
     await client.mutateSettingsView(
       'agent-default-model',
@@ -85,14 +78,16 @@ Future<void> ensureRelayEngine(DshClient client, String rawKey) async {
       writable: view?.writable ?? true,
     );
   } catch (_) {
-    // The adapter's own default selection still points at the relay group.
+    return false;
   }
+  if (!current()) return false;
 
   // Drop the official DeepSeek credential so the built-in 「DeepSeek API」
   // models no longer show in the model picker.
   try {
     await client.clearProviderKey();
   } catch (_) {}
+  return current();
 }
 
 /// Logout: remove the relay credential and route so nothing can call a model

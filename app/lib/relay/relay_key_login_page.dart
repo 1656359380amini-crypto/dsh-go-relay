@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/settings_state.dart';
-import 'relay_service.dart';
+import 'relay_session.dart';
 
 /// Mandatory site-only API Key login gate.
 /// Replaces upstream welcome/GitHub/DeepSeek login/third-party provider flows.
@@ -49,11 +49,8 @@ class _RelayKeyLoginPageState extends ConsumerState<RelayKeyLoginPage> {
       _error = null;
     });
     try {
-      final info = await RelayService.verifyKey(key);
-      if (!mounted) return;
-      await ref.read(settingsProvider.notifier).setApiKey(key);
-      if (!mounted) return;
-      ref.read(relayStationAccountProvider.notifier).setAccount(info);
+      final verified = await ref.read(relaySessionProvider.notifier).login(key);
+      if (!mounted || !verified) return;
       if (widget.onVerified != null) {
         widget.onVerified!();
       } else if (Navigator.of(context).canPop()) {

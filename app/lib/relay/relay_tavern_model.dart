@@ -23,8 +23,11 @@ TavernModelConfig newRelayTavernConfig(String Function() appKey) => TavernModelC
 /// The Tavern's transport selects one endpoint; retries keep the same request
 /// identity so a lost response cannot cause a second station-side charge.
 class RelayTavernModelClient extends TavernModelClient {
-  RelayTavernModelClient({http.Client Function()? clientFactory, super.onUsageSettled})
-    : super(clientFactory: () => _StationOnlyHttpClient((clientFactory ?? http.Client.new)()));
+  RelayTavernModelClient({
+    http.Client Function()? clientFactory,
+    void Function(String)? onKeyRejected,
+    super.onUsageSettled,
+  }) : super(clientFactory: () => _StationOnlyHttpClient((clientFactory ?? http.Client.new)(), onKeyRejected));
 
   final Random _random = Random.secure();
 
@@ -50,11 +53,12 @@ class RelayTavernModelClient extends TavernModelClient {
 }
 
 class _StationOnlyHttpClient extends http.BaseClient {
-  _StationOnlyHttpClient(this._inner);
+  _StationOnlyHttpClient(this._inner, this._onKeyRejected);
   final http.Client _inner;
+  final void Function(String)? _onKeyRejected;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (request.method != 'POST' || request.url != Uri.parse('$kRelayApiBaseUrl/chat/completions')) {
       throw const TavernModelException(TavernFailure.network, 'relay_endpoint_required');
     }
@@ -63,7 +67,9 @@ class _StationOnlyHttpClient extends http.BaseClient {
       throw const TavernModelException(TavernFailure.noKey, 'no_api_key');
     }
     request.followRedirects = false;
-    return _inner.send(request);
+    final response = await _inner.send(request);
+    if (response.statusCode == 401 || response.statusCode == 403) _onKeyRejected?.call(auth.substring(7));
+    return response;
   }
 
   @override

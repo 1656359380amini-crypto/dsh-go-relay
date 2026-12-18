@@ -13,6 +13,9 @@ import '../../diagnostics/diagnostics_publish.dart';
 import '../../diagnostics/automatic_diagnostics.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
+import '../../relay/relay_history_page.dart';
+import '../../relay/relay_key_login_page.dart';
+import '../../relay/relay_session.dart';
 import '../../share_code/guest_fs.dart';
 import '../../state/android_features.dart';
 import '../../state/app_mode_state.dart';
@@ -31,6 +34,7 @@ import '../onboarding/setup_progress.dart';
 import '../remote/remote_screen.dart';
 import '../theme/theme.dart';
 import '../web/mode_home.dart';
+import '../update/update_launch_check.dart';
 import 'brand_mark.dart';
 import 'usage_upgrade_notice.dart';
 
@@ -111,6 +115,23 @@ class RootGate extends ConsumerStatefulWidget {
 
 class _RootGateState extends ConsumerState<RootGate> {
   bool _decided = false;
+  late final AppLifecycleListener _relayLifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _relayLifecycle = AppLifecycleListener(
+      onResume: () {
+        if (mounted) unawaited(ref.read(relaySessionProvider.notifier).refresh());
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _relayLifecycle.dispose();
+    super.dispose();
+  }
 
   /// Published this engine run's diagnostics snapshot (the agent reads it on demand).
   bool _publishedDiagnostics = false;
@@ -200,7 +221,7 @@ class _RootGateState extends ConsumerState<RootGate> {
   /// The engine for the sign-in (and a custom provider's save), as soon as
   /// the runtime is there.
   void _startEngineBeside() {
-    if (_besideEngine) return;
+    if (_besideEngine || ref.read(activeRelayKeyProvider).isEmpty) return;
     _besideEngine = true;
     _autoStartDone = true;
     unawaited(EngineControl.ensureStarted(_container));
@@ -317,7 +338,7 @@ class _RootGateState extends ConsumerState<RootGate> {
   }
 
   void _maybeAutoStart() {
-    if (_autoStartDone) return;
+    if (_autoStartDone || ref.read(activeRelayKeyProvider).isEmpty) return;
     _autoStartDone = true;
     final settings = ref.read(settingsProvider);
     if (!settings.autoStartLocal) return;
@@ -382,9 +403,8 @@ class _RootGateState extends ConsumerState<RootGate> {
       }
     });
     // Logged out (the API Key was cleared): the relay key gate is mandatory.
-    ref.listen(settingsProvider.select((s) => s.hasApiKey), (prev, next) {
-      if (prev == true && next == false && _decided && _step == null) {
-        _goTo(OnboardingStep.apiKey);
+    ref.listen(activeRelayKeyProvider, (prev, next) {
+      if (prev != null && prev.isNotEmpty && prev != next) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
         });
@@ -417,19 +437,25 @@ class _RootGateState extends ConsumerState<RootGate> {
     });
     if (runtime.status.phase == RuntimePhase.running) _publishDiagnostics();
 
+    final auth = ref.watch(relaySessionProvider);
+    final authenticated = ref.watch(activeRelayKeyProvider).isNotEmpty;
     final Widget child;
     final pendingStep = _decided
         ? _step
         : (settings.loaded && runtime.loaded && prefs.loaded
               ? initialOnboardingStep(
                   status: runtime.status,
-                  hasApiKey: settings.hasApiKey,
+                  hasApiKey: authenticated,
                   hasCustomProvider: settings.customProviderIds.isNotEmpty,
                   prefs: prefs,
                 )
               : null);
     final waitingUiMode = pendingStep == null && !uiModeLoaded;
-    if (!settings.loaded || !runtime.loaded || !prefs.loaded || waitingUiMode) {
+    if (!settings.loaded || (!authenticated && auth.phase == RelaySessionPhase.checking)) {
+      child = const _Splash();
+    } else if (!authenticated) {
+      child = RelayKeyLoginPage(onVerified: () {});
+    } else if (!runtime.loaded || !prefs.loaded || waitingUiMode) {
       StartupTrace.mark(
         'waiting: settings ${settings.loaded}, engine ${runtime.loaded}, setup ${prefs.loaded}, uiMode $uiModeLoaded',
       );
@@ -473,7 +499,11 @@ class _RootGateState extends ConsumerState<RootGate> {
         });
         // The native shell or the web page, by 界面 (ui_mode_state.dart); an
         // install from before usage statistics is told about them there, once.
-        child = UsageUpgradeNotice(child: widget.home ?? const ModeHome());
+        child = UsageUpgradeNotice(
+          child: RelayHistoryStartup(
+            child: Stack(fit: StackFit.expand, children: [widget.home ?? const ModeHome(), const UpdateLaunchCheck()]),
+          ),
+        );
       }
     }
     if (child is! _Splash && !_launchReady) {
@@ -486,12 +516,17 @@ class _RootGateState extends ConsumerState<RootGate> {
         launch.ready();
       });
     }
+    // Do not retain an outgoing private screen even for a visual transition.
+    if (!authenticated) return child;
     return AnimatedSwitcher(
       duration: AppMotion.of(context, AppMotion.page),
       switchInCurve: AppMotion.enter,
       switchOutCurve: AppMotion.exit,
       child: KeyedSubtree(
-        key: ValueKey(child is _Splash ? 'splash' : (_step == null ? 'home' : 'onboarding')),
+        key: ValueKey(switch (child) {
+          _Splash() => 'splash',
+          _ => _step == null ? 'home' : 'onboarding',
+        }),
         child: child,
       ),
     );

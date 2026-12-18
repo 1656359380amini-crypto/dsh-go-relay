@@ -147,6 +147,8 @@ class SettingsController extends Notifier<AppSettings> {
   static const _companionLightModelKey = 'companion_light_model';
   static const _secure = AppSecureStorage();
   late Future<void> _loaded;
+  Future<void> _keyWrite = Future.value();
+  int _keyRevision = 0;
 
   @override
   AppSettings build() {
@@ -247,15 +249,22 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(customProviderIds: {...state.customProviderIds}..remove(id));
   }
 
-  Future<void> setApiKey(String key) async {
+  Future<void> setApiKey(String key) {
     ref.read(readListCredentialEpochProvider.notifier).advance();
     final trimmed = key.trim();
-    if (trimmed.isEmpty) {
-      await _secure.delete(key: _apiKeyKey);
-    } else {
-      await _secure.write(key: _apiKeyKey, value: trimmed);
-    }
-    state = state.copyWith(apiKey: trimmed);
+    final revision = ++_keyRevision;
+    if (trimmed.isEmpty) state = state.copyWith(apiKey: '');
+    final next = _keyWrite.then((_) async {
+      if (revision != _keyRevision || !ref.mounted) return;
+      if (trimmed.isEmpty) {
+        await _secure.delete(key: _apiKeyKey);
+      } else {
+        await _secure.write(key: _apiKeyKey, value: trimmed);
+      }
+      if (revision == _keyRevision && ref.mounted) state = state.copyWith(apiKey: trimmed);
+    });
+    _keyWrite = next.catchError((_) {});
+    return next;
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {

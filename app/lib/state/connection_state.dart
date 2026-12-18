@@ -5,7 +5,9 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../relay/relay_engine_binding_queue.dart';
 import '../relay/relay_engine_setup.dart';
+import '../relay/relay_session.dart';
 import '../remote/link_status.dart';
 import '../remote/network_watch.dart';
 import '../remote/relay/relay_backend.dart';
@@ -19,9 +21,6 @@ import '../usage/usage_stats.dart';
 import 'agent_host_state.dart';
 import 'hosts_state.dart';
 import 'permission_default_repair.dart';
-import 'provider_backend.dart';
-import 'provider_keys.dart';
-import 'settings_state.dart';
 
 /// A connected DSH host: the on-device engine, an SSH host or a relay device.
 class HostConnection {
@@ -127,47 +126,44 @@ class LocalConnectionController extends AsyncNotifier<HostConnection?> {
       ),
     );
 
-    // Keep DSH's own credential store in sync with the key saved in the app.
-    r.listen(settingsProvider.select((s) => s.apiKey), (prev, next) {
-      if (next == prev) return;
-      if (next.isNotEmpty) {
-        unawaited(_pushKey(client, next));
-      } else if (prev != null && prev.isNotEmpty) {
-        unawaited(clearRelayEngine(client));
+    final queue = RelayEngineBindingQueue();
+    r.onDispose(queue.retire);
+    final connection = HostConnection(client: client, isLocal: true);
+    HostConnection? bound;
+    Future<void> syncKey(String key) => queue.replace((current) async {
+      bool usable() => current() && r.mounted && r.read(activeRelayKeyProvider) == key;
+      if (!usable()) return;
+      if (key.isEmpty) {
+        await clearRelayEngine(client);
+        return;
+      }
+      final account = r.read(relaySessionProvider).account;
+      if (account == null) return;
+      try {
+        if (await ensureRelayEngine(client, key, account: account, current: usable) && usable()) {
+          bound = connection;
+          state = AsyncData(connection);
+        }
+      } catch (_) {
+        // No connection is published until the authenticated route is ready.
       }
     });
-    final apiKey = r.read(settingsProvider).apiKey;
-    if (apiKey.isNotEmpty) await _pushKey(client, apiKey);
-    if (!r.mounted) return null;
-    if (readyFailure case final failure?) Error.throwWithStackTrace(failure.$1, failure.$2);
-    final connection = HostConnection(client: client, isLocal: true);
-    // HTTP is usable now; keep build pending so ready failures retain Riverpod's retry policy.
-    state = AsyncData(connection);
+    r.listen(activeRelayKeyProvider, (previous, next) {
+      if (previous == next) return;
+      bound = null;
+      state = const AsyncData(null);
+      unawaited(syncKey(next));
+    });
     await ready;
     if (!r.mounted) return null;
-    // The engine is fully up: re-apply the relay route (idempotent) in case
-    // the pre-ready write raced the host's start.
-    final readyKey = r.read(settingsProvider).apiKey;
-    if (readyKey.isNotEmpty) unawaited(_pushKey(client, readyKey));
-    // Custom providers' keys kept on the phone go back in where the engine
-    // lost them; never awaited (the catalog refreshes when they land).
-    unawaited(
-      healProviderKeys(
-        ClientProviderBackend(client, isLocal: true, hostLabel: appL10n.commonThisPhone),
-        r.read(providerKeyVaultProvider),
-      ).catchError((_) => const <String>[]),
-    );
+    if (readyFailure case final failure?) Error.throwWithStackTrace(failure.$1, failure.$2);
+    await syncKey(r.read(activeRelayKeyProvider));
+    if (!r.mounted) return null;
     // An Auto default an older app saved keeps DSH's permission presets from
     // starting; it comes out once, with a restart.
     unawaited(clearAutoDefaultPreset(r.container));
 
-    return connection;
-  }
-
-  Future<void> _pushKey(DshClient client, String key) async {
-    try {
-      await ensureRelayEngine(client, key);
-    } catch (_) {}
+    return r.read(activeRelayKeyProvider).isEmpty ? null : bound;
   }
 }
 
@@ -323,9 +319,7 @@ class RemoteConnectionController extends AsyncNotifier<HostConnection?> {
     var name = ref.read(hostNameProvider(host));
 
     HostConnection wrap(DshClient client) => HostConnection(
-      client: link is SshHostLink
-          ? (client..agentHost = ref.read(agentHostProvider(host).notifier).connect)
-          : client,
+      client: link is SshHostLink ? (client..agentHost = ref.read(agentHostProvider(host).notifier).connect) : client,
       name: name,
       isLocal: false,
       kind: host.kind,

@@ -3,13 +3,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../update/downloader.dart';
 import '../update/installer.dart';
 import '../update/release.dart' show normalizeSha256;
 import '../update/update_config.dart' show DownloadUrl;
 import '../update/update_http.dart';
+import 'relay_release_policy.dart';
 import 'relay_service.dart';
 
 /// REQ-19: forced / optional upgrade handled INSIDE the client.
@@ -25,10 +25,7 @@ Future<void> showRelayUpdateDialog(
   return showDialog<void>(
     context: context,
     barrierDismissible: !info.forceUpdate,
-    builder: (_) => PopScope(
-      canPop: !info.forceUpdate,
-      child: RelayUpdateDialog(info: info, installer: installer, checkAgain: checkAgain),
-    ),
+    builder: (_) => RelayUpdateDialog(info: info, installer: installer, checkAgain: checkAgain),
   );
 }
 
@@ -67,7 +64,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
 
   String? get _sha => normalizeSha256(_info.sha256);
 
-  bool get _canDownloadInApp => _sha != null && _info.downloadUri != null;
+  bool get _canDownloadInApp => _sha != null && (_info.downloadUri != null || _info.backupUri != null);
 
   @override
   void initState() {
@@ -96,8 +93,8 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
 
   Future<void> _start() async {
     final sha = _sha;
-    final url = _info.downloadUri;
-    if (sha == null || url == null) {
+    final urls = <Uri>{?_info.downloadUri, ?_info.backupUri};
+    if (sha == null || urls.isEmpty) {
       _fail('服务器没有提供校验信息，请用下方“浏览器下载（备用）”。');
       return;
     }
@@ -108,7 +105,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
       _message = '';
       _received = 0;
       _total = _info.sizeBytes;
-      _source = url.host;
+      _source = urls.first.host;
     });
     try {
       final tmp = await getTemporaryDirectory();
@@ -119,7 +116,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
           ).download(
             fileName: _safeName(),
             sha256: sha,
-            urls: [DownloadUrl(url, mirrorId: null, label: url.host)],
+            urls: [for (final url in urls) DownloadUrl(url, mirrorId: null, label: url.host)],
             expectedSize: _info.sizeBytes,
             onProgress: (p) {
               if (!mounted) return;
@@ -187,7 +184,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
       final installed = await inst.installedApp();
       final installedCode = installed.versionCode;
       final archiveCode = inspection.versionCode;
-      if (installedCode == null || archiveCode == null || archiveCode < installedCode) {
+      if (!isRelayUpgradeBuild(installedCode: installedCode, archiveCode: archiveCode)) {
         return _fail('无法确认安装包不是降级版本，已停止安装。', discard: true);
       }
       final expected = _info.latestVersion.trim().replaceFirst(RegExp(r'^v', caseSensitive: false), '');
@@ -218,13 +215,6 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
     });
   }
 
-  Future<void> _openBackup(Uri uri) async {
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    _fail('无法打开备用下载，请稍后重试。');
-  }
-
   Future<void> _recheck() async {
     final check = widget.checkAgain;
     if (check == null || _checking) return;
@@ -234,6 +224,10 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
       if (!mounted) return;
       if (next == null) {
         _fail('还没有可用的更新信息，请检查网络后重试。');
+        return;
+      }
+      if (!next.hasUpdate) {
+        Navigator.of(context).pop();
         return;
       }
       setState(() {
@@ -251,9 +245,9 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final force = widget.info.forceUpdate || _info.forceUpdate;
+    final force = _info.forceUpdate;
     final busy = _checking || _phase == _Phase.downloading || _phase == _Phase.verifying || _phase == _Phase.installing;
-    return AlertDialog(
+    final dialog = AlertDialog(
       title: Row(
         children: [
           const Icon(Icons.system_update_rounded),
@@ -282,6 +276,7 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
       ),
       actions: _actions(force: force, busy: busy),
     );
+    return PopScope(canPop: !force, child: dialog);
   }
 
   List<Widget> _status() {
@@ -324,16 +319,13 @@ class _RelayUpdateDialogState extends State<RelayUpdateDialog> {
   }
 
   List<Widget> _actions({required bool force, required bool busy}) {
-    final backup = _info.backupUri;
     return [
       if (!force && !busy) TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('稍后再说')),
       if (_phase == _Phase.downloading) TextButton(onPressed: () => _cancel?.cancel(), child: const Text('取消下载')),
       if (_phase == _Phase.needsPermission)
         FilledButton(onPressed: () => unawaited(widget.installer.openInstallPermission()), child: const Text('打开设置')),
-      if (_phase == _Phase.failed || (_phase == _Phase.prompt && !_canDownloadInApp)) ...[
-        if (widget.checkAgain != null) TextButton(onPressed: busy ? null : _recheck, child: const Text('重新检查更新')),
-        if (backup != null) TextButton(onPressed: busy ? null : () => _openBackup(backup), child: const Text('备用下载')),
-      ],
+      if (!busy && widget.checkAgain != null && (force || _phase == _Phase.failed || !_canDownloadInApp))
+        TextButton(onPressed: _recheck, child: const Text('重新检查更新')),
       if (_phase == _Phase.prompt && _canDownloadInApp) FilledButton(onPressed: _start, child: const Text('立即下载并安装')),
       if (_phase == _Phase.failed && _canDownloadInApp)
         FilledButton(onPressed: _apk != null ? _install : _start, child: Text(_apk != null ? '重试安装' : '重试下载')),
